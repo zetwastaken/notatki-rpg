@@ -89,6 +89,7 @@ h2 { font-size: 1.45rem }
 #shortcuts-open { flex: none; width: 44px; padding: 0; font-size: 1rem; color: var(--muted) }
 .nick { min-width: 44px; max-width: min(100%, 220px); display: flex; gap: .4rem; align-items: center; justify-content: center }
 #nick-name { overflow: hidden; text-overflow: ellipsis }
+.mobile-profile-label, #mobile-shortcuts-open { display: none }
 .workspace { display: grid; grid-template-columns: clamp(205px, 22vw, 282px) minmax(0, 1fr); height: 100%; min-height: 0; position: relative }
 .sidebar {
   display: flex; flex-direction: column; min-height: 0; min-width: 0; gap: .75rem;
@@ -433,16 +434,30 @@ dialog .form-error:empty { display: none }
   .workspace { grid-template-columns: minmax(0,1fr) }
   .sidebar {
     display: none; position: absolute; inset: 0 auto 0 0; z-index: 20; width: min(90%, 340px);
-    box-shadow: 4px 0 24px #0b110ca0; border-bottom-right-radius: 3px;
+    padding: .75rem;
+    box-shadow: 4px 0 24px #0b110ca0; border-bottom-right-radius: var(--radius);
   }
   .sidebar.panel-open { display: flex }
-  .sidebar-heading { padding-block: 0 }
-  .work-heading { padding-block: .35rem; gap: .15rem .45rem; flex-wrap: nowrap }
-  .work-heading .only-mobile { padding-inline: .3rem; color: var(--green) }
+  .sidebar-heading { padding: 0; flex: none }
+  .sidebar-heading h2 { font-size: 1.25rem }
+  .sidebar .catalog { min-height: 0; overscroll-behavior: contain }
+  .sidebar .catalog button, .sidebar .folder summary { min-height: 48px }
+  .note-search-field input { min-height: 48px }
+  .note-search-field #note-search-clear { min-height: 48px }
+  .work-heading { padding: .5rem .75rem; gap: .5rem }
   :root[data-campaign-background] .map-stage {
     background-image: linear-gradient(180deg, #211a14bd, #19150feb), var(--campaign-background);
   }
-  .page-title > h1 { order: 0; flex-basis: auto }
+  .map-area .map-title {
+    flex: 1;
+    justify-content: space-between;
+    padding-inline-start: .65rem;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--panel);
+    position: relative;
+  }
+  .map-title h1 { font-size: clamp(1.15rem, 3.8vw, 1.45rem) }
   #maps-show {
     flex: 0 0 44px;
     width: 44px;
@@ -450,24 +465,26 @@ dialog .form-error:empty { display: none }
     font-size: 1.15rem;
     color: var(--gold);
   }
-  #notes-show {
-    flex: 0 0 44px;
-    width: 44px;
-    padding: 0;
-    font-size: 1.13rem;
-    color: var(--gold);
-  }
-  .page-title:has(#maps-show) { position: relative }
   #maps-show::after {
     position: absolute;
     content: "";
     inset: 0;
   }
-  .feature-panel:has(.feature-summary) {
+  .map-title:focus-within { outline: 2px solid var(--gold); outline-offset: 2px }
+  .map-title #maps-show:focus-visible { outline: 0 }
+  .map-title:has(#maps-show:active) { filter: brightness(1.15) }
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .sidebar {
+    inset: auto .5rem .5rem;
     width: auto;
-    max-width: none;
-    inset-inline: .45rem;
+    height: min(33rem, calc(100% - 3.25rem));
+    border: 1px solid var(--line-strong);
+    border-radius: .8rem;
+    box-shadow: 0 10px 32px #0b0806b8;
   }
+  .sidebar .catalog { flex: 1 }
+  #maps-panel .map-history { flex: 0 1 auto; max-height: 50% }
 }
 @media (max-width: 490px) {
   .masthead { min-height: 51px; gap: .24rem; padding: .15rem .38rem }
@@ -479,10 +496,9 @@ dialog .form-error:empty { display: none }
   .primary-nav button, .nick { padding-inline: .37rem }
   #nick-name { max-width: 54px }
   .work-heading h1 { font-size: 1.32rem }
-  .draw-tools, .draw-actions { padding: .25rem .35rem; gap: .2rem }
-  .draw-tools button, .draw-actions button { padding-inline: .43rem }
+  .draw-actions { padding: .4rem .65rem; gap: .35rem }
+  .draw-actions button { padding-inline: .55rem }
   .draw-hint { flex: 1 0 100% }
-  .feature-panel { width: 19rem; max-width: calc(100% - 4.25rem); right: auto; left: .4rem }
   .conflict-columns { grid-template-columns: minmax(0, 1fr) }
 }
 @media (max-width: 365px) {
@@ -491,9 +507,9 @@ dialog .form-error:empty { display: none }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .masthead { min-height: 46px; padding-block: 0 }
-  .work-heading { padding-block: .1rem }
+  .work-heading { padding-block: .25rem }
   .draw-hint { flex: initial }
-  .draw-actions, .draw-tools { padding-block: 0 }
+  .draw-actions { padding-block: .25rem }
   .map-footer { min-height: 44px }
 }
 #app[data-compact]:has(#notes:not([hidden]) #note-write:not([hidden])) > .masthead { display: none }
@@ -677,4 +693,124 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
   .map-actions > button, .note-actions > button { padding-inline: .65rem }
   .note-actions { gap: .28rem }
   .note-heading-copy .status { font-size: .7rem }
+}
+
+#app[data-mobile-workspace] > .masthead {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: .35rem;
+  min-height: 3.5rem;
+  padding: .3rem .65rem;
+  border-block-start: 1px solid var(--line);
+  border-block-end: 0;
+}
+#app[data-mobile-workspace] .masthead .brand,
+#app[data-mobile-workspace] #shortcuts-open { display: none }
+#app[data-mobile-workspace] .primary-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem }
+#app[data-mobile-workspace] :is(.primary-nav button, #nick-show) {
+  width: 100%;
+  min-width: 44px;
+  padding-inline: .45rem;
+  font-size: .94rem;
+}
+#app[data-mobile-workspace] .header-actions { width: 100%; justify-self: stretch }
+#app[data-mobile-workspace] #nick-show {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content);
+  align-content: center;
+  column-gap: .4rem;
+  row-gap: 0;
+  text-align: start;
+  line-height: 1.1;
+}
+#app[data-mobile-workspace] #nick-show .profile-dot { grid-row: span 2 }
+#app[data-mobile-workspace] .mobile-profile-label { display: inline }
+#app[data-mobile-workspace] #nick-name { display: block; max-width: none; color: var(--muted); font-size: .72rem }
+#app[data-mobile-workspace] #mobile-shortcuts-open { display: block; justify-self: start }
+#app[data-mobile-workspace] #share-status { bottom: calc(4rem + env(safe-area-inset-bottom)) }
+
+@media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
+  #app[data-mobile-workspace]:is([data-keyboard], [data-compact]:has(#notes:not([hidden]) #note-write:not([hidden]))) > .masthead {
+    display: none;
+  }
+  #app[data-keyboard] { padding-block-end: 0 }
+  #app[data-keyboard] dialog {
+    inset-block-start: max(.45rem, env(safe-area-inset-top));
+    inset-block-end: auto;
+    margin-block: 0;
+    max-height: calc(var(--visible-height, 100dvh) - max(.9rem, env(safe-area-inset-top)));
+  }
+  .notes-area .work-heading {
+    display: grid;
+    grid-template: "catalog actions" auto "title title" auto / minmax(0, 1fr) auto;
+    row-gap: .5rem;
+  }
+  .notes-area .page-title { display: contents }
+  #notes-show { grid-area: catalog; justify-self: start; min-width: 44px; padding-inline: .65rem }
+  .note-heading-copy { grid-area: title; padding-block: .15rem .25rem }
+  .note-heading-copy h1 { font-size: clamp(1.37rem, 5vw, 1.7rem); line-height: 1.2 }
+  .note-heading-copy .status { font-size: .78rem }
+  .note-actions { grid-area: actions; justify-self: end; gap: .35rem }
+  .note-actions > button { padding-inline: .55rem }
+  #app[data-keyboard] .notes-area:has(#note-write:not([hidden])) .work-heading {
+    grid-template: "title actions" auto / minmax(0, 1fr) auto;
+    padding-block: .25rem;
+  }
+  #app[data-keyboard] .notes-area:has(#note-write:not([hidden])) :is(#notes-show, #note-authors-toggle) {
+    display: none;
+  }
+  #app[data-keyboard] .notes-area:has(#note-write:not([hidden])) .note-heading-copy h1 {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 1.15rem;
+  }
+  .note-preview { padding: 1rem max(.8rem, 4vw) 1.5rem; scroll-padding-block: .6rem }
+  .note-preview .prose { font-size: 1rem; line-height: 1.65 }
+  .feature-quick, .note-history-versions > .row.wrap { gap: .5rem }
+  .action-list {
+    max-height: max(5rem, min(19rem, calc(var(--visible-height, 100dvh) - 8rem)));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .map-footer {
+    min-height: 0;
+    justify-content: flex-start;
+    gap: .45rem;
+    padding: .4rem .65rem;
+  }
+  .map-footer #map-status { margin-inline-start: auto; min-width: 0 }
+  .map-footer .map-actions #draw-tools {
+    top: auto;
+    bottom: calc(100% + .55rem);
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+    gap: .4rem;
+    padding: .45rem;
+    max-height: min(17rem, calc(var(--visible-height, 100dvh) - 8rem));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .map-footer #layer-toggle[aria-expanded="true"] { border-color: var(--gold); color: var(--gold) }
+  .feature-panel:not(.picking-location) {
+    inset-inline: .65rem;
+    width: auto;
+    max-width: none;
+    max-height: 65%;
+    overflow: auto;
+  }
+  .feature-panel.edit-top:not(.picking-location) { inset-inline-end: 3.75rem }
+  .feature-panel .feature-edit textarea { font-size: 16px }
+  .feature-panel .more-actions[open] { flex: 1 0 100%; width: 100% }
+  .feature-panel .more-actions .action-list {
+    position: static;
+    margin-top: .35rem;
+    width: 100%;
+    max-width: none;
+  }
+  .map-layer-heading { position: sticky; inset-block-start: -.6rem; background: var(--sidebar); z-index: 1 }
+}
+@media (max-width: 490px) and (orientation: portrait) {
+  .feature-fields { grid-template-columns: minmax(0, 1fr) }
+  .feature-panel .feature-edit textarea { min-height: 72px }
 }

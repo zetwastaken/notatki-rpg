@@ -6,6 +6,7 @@ import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
 import { profileDialog } from './profile'
 import { readShareTarget, shareLinks } from './share-links'
+import { compactWorkspaceQuery } from './sidebar'
 import type { MapInfo, NoteIndex, Player } from './types'
 
 const campaignBackground = import.meta.glob<string>('./assets/campaign-background.jpg', {
@@ -29,6 +30,28 @@ const profileDialogElement = select<HTMLDialogElement>(app, '#nick-dialog')
 const shortcuts = select<HTMLDialogElement>(app, '#shortcuts')
 const themeButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'))
 const share = shareLinks(app)
+const compactWorkspace = window.matchMedia(compactWorkspaceQuery)
+const masthead = select(app, '.masthead')
+const mapActions = select(mapSection, '.map-actions')
+const mapHeading = select(mapSection, '.work-heading')
+const mapFooter = select(mapSection, '.map-footer')
+
+function updateLayout() {
+  const mobile = compactWorkspace.matches && !workspace.hidden
+  const focus = document.activeElement
+  if (mobile) {
+    if (workspace.nextElementSibling !== masthead) workspace.after(masthead)
+    if (mapActions.parentElement !== mapFooter) mapFooter.prepend(mapActions)
+  } else {
+    if (app.firstElementChild !== masthead) app.prepend(masthead)
+    if (mapActions.parentElement !== mapHeading) mapHeading.append(mapActions)
+  }
+  app.toggleAttribute('data-mobile-workspace', mobile)
+  if (focus instanceof HTMLElement && document.activeElement !== focus
+    && (masthead.contains(focus) || mapActions.contains(focus))) focus.focus({ preventScroll: true })
+}
+
+compactWorkspace.addEventListener('change', updateLayout)
 
 function displayTheme(preference: unknown) {
   const theme = preference === 'dark' ? 'dark' : 'light'
@@ -158,6 +181,7 @@ async function refresh() {
 function begin() {
   if (!player || maps) return
   workspace.hidden = false
+  updateLayout()
   notes = new NotesView(notesSection, refreshIndex, resolvePlayer, share)
   maps = new MapsView(mapSection, () => player!, resolvePlayer, () => index, (path) => {
     show('notes')
@@ -228,7 +252,7 @@ async function restoreProfile() {
 mapsTab.onclick = () => show('maps')
 notesTab.onclick = () => show('notes')
 profileButton.onclick = () => player ? showProfile() : void restoreProfile()
-select(app, '#shortcuts-open').onclick = () => shortcuts.showModal()
+for (const id of ['#shortcuts-open', '#mobile-shortcuts-open']) select(app, id).onclick = () => shortcuts.showModal()
 select(app, '#shortcuts-close').onclick = () => shortcuts.close()
 for (const name of ['online', 'pageshow', 'focus']) window.addEventListener(name, () => void refresh())
 window.addEventListener('online', () => { if (profileLookupFailed) void restoreProfile() })
@@ -255,9 +279,13 @@ function updateViewport() {
   const height = viewport && Math.abs(viewport.scale - 1) < 0.01 ? viewport.height : undefined
   if (height !== undefined) app.style.setProperty('--visible-height', height + 'px')
   else app.style.removeProperty('--visible-height')
+  const field = document.activeElement?.matches('input:not([type="checkbox"], [type="color"], [type="radio"]), textarea, [contenteditable="true"]')
+  app.toggleAttribute('data-keyboard', Boolean(field && height !== undefined && window.innerHeight - height > 100))
   app.toggleAttribute('data-compact', height !== undefined && height < 300)
 }
 window.visualViewport?.addEventListener('resize', updateViewport)
 window.addEventListener('resize', updateViewport)
+app.addEventListener('focusin', updateViewport)
+app.addEventListener('focusout', () => requestAnimationFrame(updateViewport))
 updateViewport()
 void restoreProfile()

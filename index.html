@@ -27,7 +27,7 @@
       </nav>
       <div class="header-actions">
         <button type="button" id="shortcuts-open" class="quiet" aria-label="Skróty klawiaturowe" title="Skróty klawiaturowe" aria-haspopup="dialog" aria-controls="shortcuts">?</button>
-        <button type="button" id="nick-show" class="nick" aria-label="Profil gracza"><span class="profile-dot" aria-hidden="true"></span><span id="nick-name"></span></button>
+        <button type="button" id="nick-show" class="nick" aria-label="Profil gracza" aria-describedby="nick-name"><span class="profile-dot" aria-hidden="true"></span><span class="mobile-profile-label" aria-hidden="true">Profil</span><span id="nick-name"></span></button>
       </div>
     </header>
     <div class="app-warning" id="app-warning" role="alert" hidden></div>
@@ -40,7 +40,7 @@
         </aside>
         <div class="work-area map-area">
           <div class="work-heading">
-            <div class="page-title">
+            <div class="page-title map-title">
               <h1 id="map-title">Mapy</h1>
               <button type="button" id="maps-show" class="only-mobile quiet" aria-label="Zmień mapę" aria-controls="maps-panel" aria-expanded="false"><span aria-hidden="true">⌄</span></button>
             </div>
@@ -130,7 +130,7 @@
         <div class="work-area notes-area">
           <div class="work-heading">
             <div class="page-title">
-              <button type="button" id="notes-show" class="only-mobile quiet" aria-label="Katalog notatek" aria-controls="notes-panel" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+              <button type="button" id="notes-show" class="only-mobile" aria-label="Katalog notatek" aria-controls="notes-panel" aria-expanded="false">Katalog</button>
               <div class="note-heading-copy">
                 <h1 id="note-title">Notatki graczy</h1>
                 <span id="note-status" class="status" role="status"></span>
@@ -260,6 +260,7 @@
         </div>
         <p id="nick-error" class="form-error" role="alert"></p>
         <div class="row wrap"><button type="submit" id="nick-submit" class="accent">Wejdź</button><button type="button" id="nick-cancel" hidden>Anuluj</button></div>
+        <button type="button" id="mobile-shortcuts-open" class="quiet" aria-haspopup="dialog" aria-controls="shortcuts">Skróty klawiaturowe</button>
       </form>
     </dialog>
   </div>
