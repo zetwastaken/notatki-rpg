@@ -2,18 +2,24 @@
 
 Lokalne mapy Platformy i wspólne notatki graczy. Gracze wchodzą w przeglądarce po podaniu nicku. MG może otworzyć te same pliki Markdown w Obsidianie.
 
+## Start i stop
+
+- **Start.** Uruchom Docker Desktop i otwórz [start.command](start.command) w Finderze lub wpisz `./start.command` w Terminalu. Skrypt uruchomi serwer i otworzy aplikację w przeglądarce.
+- **Stop.** Otwórz [stop.command](stop.command) w Finderze lub wpisz `./stop.command` w Terminalu. Skrypt zatrzyma usługę i usunie jej kontener. To samo robi `docker compose rm --stop --force atlas`.
+
+Notatki, historia, profile i zaznaczenia na mapach są zapisywane na Macu w `PLAYER_DIR`. Przy kolejnym starcie Docker odtworzy kontener z dostępem do tych danych.
+
 ## Pierwsze uruchomienie
 
 1. Uruchom Docker Desktop. Aby zacząć na osobnym vaulcie, uruchom `node scripts/fixtures.mjs` na Node.js 26. Próbka trafia do `.atlas-test/vault`, a zastępcze mapy do `.atlas-test/maps`. Powtórne uruchomienie zachowuje istniejące pliki.
 2. Skopiuj `.env.example` do `.env` i uzupełnij `PLAYER_DIR` oraz `MAP_DIR`. Przy testowaniu można użyć `.atlas-test/compose.env` jako wzoru. `PLAYER_DIR` wymaga jawnego wskazania istniejącego katalogu zapisu.
-3. Kliknij dwukrotnie `start.command` w Finderze lub uruchom `./start.command` w Terminalu. Skrypt dopasowuje UID i GID do konta Maca, czeka na healthcheck i otwiera Atlas. Przebudowanie obrazu po aktualizacji wymaga polecenia poniżej.
+3. Uruchom `start.command`. Skrypt dopasuje UID i GID do konta Maca i poczeka, aż serwer będzie gotowy. Polecenie przebudowania obrazu po zmianie kodu jest w tabeli poniżej.
 
 | Działanie | Polecenie |
 | --- | --- |
 | Start bez otwierania przeglądarki | `docker compose up -d --wait` |
 | Aktualizacja kodu | `docker compose up -d --build --wait` |
 | Stan i dziennik | `docker compose ps` · `docker compose logs -f atlas` |
-| Zatrzymanie | `./stop.command` lub `docker compose down` |
 
 Przy ręcznym uruchamianiu Compose wpisz do `.env` wartości `ATLAS_UID` i `ATLAS_GID` z `id -u` i `id -g`. Przy błędzie montowania sprawdź, czy oba katalogi są dostępne w Docker Desktop i czy użytkownik kontenera może pisać w `PLAYER_DIR`. Status serwera jest pod `/api/health`.
 
