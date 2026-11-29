@@ -487,8 +487,15 @@ export class MapsView {
       fields.append(field)
     }
     this.edit = { feature: item, layer, moving: false }
-    if (layer instanceof L.Marker) layer.dragging?.enable()
-    else layer.pm.enable({ snappable: false, allowSelfIntersection: false })
+    const center = layer instanceof L.Marker ? layer.getLatLng() : layer.getBounds().getCenter()
+    this.details.classList.toggle('edit-top', this.map.latLngToContainerPoint(center).y > this.map.getSize().y / 2)
+    if (layer instanceof L.Marker) {
+      layer.setZIndexOffset(1000)
+      layer.dragging?.enable()
+    } else {
+      layer.bringToFront()
+      layer.pm.enable({ snappable: false, allowSelfIntersection: false })
+    }
     const actions = element('div', 'row wrap')
     const save = element('button', 'accent', 'Zapisz zaznaczenie')
     save.type = 'submit'
@@ -535,6 +542,7 @@ export class MapsView {
     if (layer instanceof L.Marker) layer.dragging?.disable()
     else if (moving) layer.pm.disableLayerDrag()
     else layer.pm.disable()
+    this.details.classList.remove('edit-top')
     this.layerGroup.removeLayer(layer)
     this.records.delete(feature.id)
     this.edit = undefined

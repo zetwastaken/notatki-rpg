@@ -131,6 +131,7 @@ test('touch tools create, finish, undo, edit and remove map shapes across sessio
       const box = (await page.locator(pin).boundingBox())!
       const x = box.x + box.width / 2
       const y = box.y + box.height / 2
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-feature-id]')?.getAttribute('data-feature-id'), { x, y })).toBe(pinId)
       await page.mouse.move(x, y)
       await page.mouse.down()
       await page.mouse.move(x - 46, y + 25, { steps: 8 })

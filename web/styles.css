@@ -141,6 +141,7 @@ h2 { font-size: 1.45rem }
   border-radius: 10px; box-shadow: 0 6px 24px #1015119c;
 }
 .map-conflicts { right: auto; left: .65rem; bottom: auto; top: .65rem; max-width: calc(100% - 4.75rem) }
+.feature-panel.edit-top { top: .65rem; bottom: auto; right: 3.9rem }
 .feature-summary { display: flex; justify-content: space-between; align-items: start; gap: .45rem; margin-bottom: .45rem }
 .feature-summary h3 { font-size: 1.02rem }
 .feature-edit, .feature-fields, .map-conflict { display: grid; gap: .5rem }
