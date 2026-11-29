@@ -31,6 +31,10 @@
       </div>
     </header>
     <div class="app-warning" id="app-warning" role="alert" hidden></div>
+    <div id="live-map-banner" class="live-map-banner" hidden>
+      <span id="live-map-label" role="status"></span>
+      <button type="button" id="live-map-join">Dołącz</button>
+    </div>
     <main id="workspace" hidden>
       <section id="maps" class="workspace" aria-label="Mapy">
         <aside class="sidebar" id="maps-panel">
@@ -53,6 +57,7 @@
           <div id="image-warning" class="image-warning" role="status" hidden></div>
           <div class="map-stage">
             <div id="map-canvas" aria-label="Interaktywna mapa"></div>
+            <div id="live-map-input" aria-hidden="true" hidden></div>
             <div class="zoom-tools" aria-label="Widok mapy">
               <button type="button" id="zoom-in" aria-label="Powiększ">+</button>
               <button type="button" id="zoom-out" aria-label="Pomniejsz">−</button>
@@ -76,7 +81,15 @@
           </div>
           <div class="map-footer">
             <button type="button" id="layer-toggle" aria-expanded="false" aria-controls="map-layer-panel">Warstwy</button>
+            <button type="button" id="live-map-start">Na żywo</button>
             <span id="map-status" class="status" role="status"></span>
+            <div id="live-map-tools" class="live-map-tools" role="group" aria-label="Narzędzia pokazu na żywo" hidden>
+              <button type="button" data-live-tool="point" aria-pressed="true">Wskaż</button>
+              <button type="button" data-live-tool="draw" aria-pressed="false">Rysuj</button>
+              <button type="button" data-live-tool="move" aria-pressed="false">Przesuń</button>
+              <button type="button" id="live-map-clear">Wyczyść</button>
+              <button type="button" id="live-map-end">Zakończ</button>
+            </div>
           </div>
         </div>
         <dialog id="map-marker-dialog" aria-labelledby="map-marker-title">

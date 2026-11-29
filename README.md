@@ -55,6 +55,8 @@ W menu **⋯** notatki lub zaznaczenia wybierz **Kopiuj link**. Przycisk **#** w
 
 W **Historii** rozwiń wpis i sprawdź podgląd **Przed / Po**. Jeśli pełna treść jest dostępna, możesz przywrócić wybraną wersję. Przywrócenie zapisuje się jako osobny wpis, z którego można wrócić do poprzedniej treści.
 
+Na mapie wybierz **Na żywo**, żeby pokazać drużynie wybrane miejsce. **Wskaż** pokazuje kolorowy wskaźnik, **Rysuj** pozwala szkicować palcem lub myszą, a **Przesuń** oddaje sterowanie mapą. Pozostali gracze mogą wybrać **Dołącz**, aby otworzyć tę samą mapę i dopasować widok do prowadzącego. Każdy gracz może rozpocząć następny pokaz. Po **Zakończ** tymczasowe kreski znikają.
+
 ## Pliki i kopie zapasowe
 
 Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.

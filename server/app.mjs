@@ -6,6 +6,7 @@ import { notesStore } from './notes.mjs'
 import { mapsStore } from './maps.mjs'
 import { profilesStore } from './profiles.mjs'
 import { knowledgeExport } from './pdf-export.mjs'
+import { liveMap } from './live-map.mjs'
 
 function unchanged(req, res, key) {
   const tag = `"${key}"`
@@ -45,6 +46,7 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
+  const live = liveMap(mapConfig)
   const exportPdf = knowledgeExport(notes, maps, profiles)
   const app = express()
   app.disable('x-powered-by')
@@ -69,6 +71,8 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   }))
   app.put('/api/profile', async (req, res) => res.set('Cache-Control', 'no-store').json(await profiles.save(device(req), req.body)))
   app.get('/api/maps', async (req, res) => json(req, res, await maps.list()))
+  app.get('/api/live-map/events', live.stream)
+  app.post('/api/live-map', (req, res) => res.set('Cache-Control', 'no-store').json(live.update(req.body, actor(req))))
   app.get('/api/maps/:id/image', async (req, res) => {
     const { handle, version, size } = await maps.image(req.params.id)
     await stream(req, res, handle, 'image/png', version, size)
