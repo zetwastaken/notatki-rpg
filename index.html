@@ -3,8 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#171b18">
+  <meta name="theme-color" content="#211c17">
   <title>Atlas Opacus</title>
+  <script>
+    try {
+      if (JSON.parse(localStorage.getItem('atlas.theme')) === 'dark') document.documentElement.dataset.theme = 'dark'
+    } catch {}
+  </script>
 </head>
 <body>
   <div id="app">
@@ -17,7 +22,10 @@
         <button type="button" id="tab-maps" aria-controls="maps">Mapy</button>
         <button type="button" id="tab-notes" aria-controls="notes">Notatki</button>
       </nav>
-      <button type="button" id="nick-show" class="nick" aria-label="Profil gracza"><span class="profile-dot" aria-hidden="true"></span><span id="nick-name"></span></button>
+      <div class="header-actions">
+        <button type="button" id="shortcuts-open" class="quiet" aria-label="Skróty klawiaturowe" title="Skróty klawiaturowe" aria-haspopup="dialog" aria-controls="shortcuts">?</button>
+        <button type="button" id="nick-show" class="nick" aria-label="Profil gracza"><span class="profile-dot" aria-hidden="true"></span><span id="nick-name"></span></button>
+      </div>
     </header>
     <div class="app-warning" id="app-warning" role="alert" hidden></div>
     <main id="workspace" hidden>
@@ -26,21 +34,18 @@
           <div class="sidebar-heading"><h2>Mapy Platformy</h2><button id="maps-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
           <div id="map-list" class="catalog"><p class="muted">Wczytywanie map…</p></div>
           <details id="map-history" class="map-history"><summary>Historia mapy</summary><div id="map-history-list" class="activity-list"></div></details>
-          <div class="sidebar-footer">
-            <span class="layer-symbol" aria-hidden="true">◇</span>
-            <div><strong>Warstwa graczy</strong><div class="muted">Wspólna dla całej drużyny</div></div>
-          </div>
         </aside>
         <div class="work-area map-area">
           <div class="work-heading">
-            <button type="button" id="maps-show" class="only-mobile quiet" aria-controls="maps-panel" aria-expanded="false">Mapy Platformy</button>
-            <h1 id="map-title">Platforma</h1>
-            <div class="segmented" aria-label="Tryb mapy">
-              <button type="button" id="map-browse" aria-pressed="true">Przeglądaj</button>
-              <button type="button" id="map-draw" aria-pressed="false">Rysuj</button>
+            <div class="page-title">
+              <h1 id="map-title">Platforma</h1>
+              <button type="button" id="maps-show" class="only-mobile quiet" aria-label="Zmień mapę" aria-controls="maps-panel" aria-expanded="false"><span aria-hidden="true">⌄</span></button>
+            </div>
+            <div class="map-actions">
+              <button type="button" id="map-draw" class="accent" aria-controls="draw-tools" aria-expanded="false">＋ Dodaj</button>
+              <div id="draw-tools" class="draw-tools" role="group" aria-label="Co chcesz dodać do mapy" hidden></div>
             </div>
           </div>
-          <div id="draw-tools" class="draw-tools" aria-label="Narzędzia rysowania" hidden></div>
           <div id="draw-actions" class="draw-actions" hidden></div>
           <div id="image-warning" class="image-warning" role="status" hidden></div>
           <div class="map-stage">
@@ -48,7 +53,7 @@
             <div class="zoom-tools" aria-label="Widok mapy">
               <button type="button" id="zoom-in" aria-label="Powiększ">+</button>
               <button type="button" id="zoom-out" aria-label="Pomniejsz">−</button>
-              <button type="button" id="zoom-fit" aria-label="Dopasuj mapę" title="Dopasuj mapę">⊡</button>
+              <button type="button" id="zoom-fit" aria-label="Dopasuj mapę" title="Dopasuj mapę (0)" aria-keyshortcuts="0">⊡</button>
             </div>
             <div id="map-alerts" role="status"></div>
             <div id="map-conflicts" class="map-conflicts" hidden></div>
@@ -79,25 +84,35 @@
           <label class="search-label"><span class="sr-only">Szukaj po nazwie</span><input id="note-search" type="search" placeholder="Szukaj po nazwie"></label>
           <div class="catalog-actions">
             <button type="button" id="create-open" class="accent">＋ Nowa notatka</button>
-            <button type="button" id="create-folder-open">＋ Nowy folder</button>
+            <details class="more-actions">
+              <summary><span aria-hidden="true">⋯</span><span class="sr-only">Więcej opcji katalogu</span></summary>
+              <div class="action-list">
+                <button type="button" id="create-folder-open">Nowy folder</button>
+              </div>
+            </details>
           </div>
           <div id="notes-list" class="catalog"></div>
         </aside>
         <div class="work-area notes-area">
           <div class="work-heading">
-            <button type="button" id="notes-show" class="only-mobile quiet" aria-controls="notes-panel" aria-expanded="false">Katalog</button>
-            <h1 id="note-title">Notatki graczy</h1>
-            <div class="segmented" aria-label="Tryb notatki">
-              <button type="button" id="note-view" aria-pressed="true">Podgląd</button>
-              <button type="button" id="note-edit" aria-pressed="false">Edycja</button>
+            <div class="page-title">
+              <button type="button" id="notes-show" class="only-mobile quiet" aria-label="Katalog notatek" aria-controls="notes-panel" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+              <div class="note-heading-copy">
+                <h1 id="note-title">Notatki graczy</h1>
+                <span id="note-status" class="status" role="status"></span>
+              </div>
             </div>
-          </div>
-          <div class="note-meta">
-            <span id="note-status" class="status" role="status"></span>
-            <div class="row wrap">
-              <button type="button" id="note-save" class="accent" hidden>Zapisz</button>
-              <button type="button" id="note-history-open" hidden>Historia</button>
-              <button type="button" id="note-delete" class="danger" hidden>Usuń notatkę</button>
+            <div class="note-actions">
+              <button type="button" id="note-edit" class="accent" hidden>Edytuj</button>
+              <button type="button" id="note-view" class="accent" hidden>Gotowe</button>
+              <details class="more-actions" id="note-more" hidden>
+              <summary><span aria-hidden="true">⋯</span><span class="sr-only">Więcej opcji notatki</span></summary>
+              <div class="action-list">
+                <button type="button" id="note-save" title="Zapisz (Ctrl/⌘+S)" aria-keyshortcuts="Control+S Meta+S" hidden>Zapisz teraz</button>
+                <button type="button" id="note-history-open" hidden>Historia</button>
+                <button type="button" id="note-delete" class="danger" hidden>Usuń notatkę</button>
+              </div>
+            </details>
             </div>
           </div>
           <div id="note-message" class="note-message" aria-live="polite" hidden></div>
@@ -124,11 +139,32 @@
         </dialog>
       </section>
     </main>
+    <dialog id="shortcuts" aria-labelledby="shortcuts-title">
+      <div class="row history-title"><h2 id="shortcuts-title">Skróty klawiaturowe</h2><button type="button" id="shortcuts-close">Zamknij</button></div>
+      <p class="muted">Kliknij mapę lub przejdź do niej klawiszem Tab, żeby użyć skrótów rysowania i widoku.</p>
+      <dl class="shortcut-list">
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Pinezka, trasa, obszar, prostokąt</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Zakończ trasę lub obszar</dd></div>
+        <div><dt><kbd>Backspace</kbd></dt><dd>Cofnij ostatni punkt</dd></div>
+        <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Powiększ, pomniejsz, dopasuj mapę</dd></div>
+      </dl>
+      <dl class="shortcut-list">
+        <div><dt><kbd>Esc</kbd></dt><dd>Zamknij panel lub anuluj rysowanie albo edycję kształtu</dd></div>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Zapisz podczas edycji notatki lub zaznaczenia</dd></div>
+      </dl>
+    </dialog>
     <dialog id="nick-dialog" aria-labelledby="nick-title">
       <form>
         <span class="brand-mark gate-mark" aria-hidden="true">✧</span>
         <h1 id="nick-title">Atlas Opacus</h1>
         <label>Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
+        <fieldset class="profile-colors">
+          <legend>Motyw</legend>
+          <div class="theme-switch">
+            <button type="button" data-theme-choice="light" aria-pressed="true">Jasny</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Ciemny</button>
+          </div>
+        </fieldset>
         <fieldset class="profile-colors">
           <legend>Twój kolor</legend>
           <div id="profile-swatches" class="profile-swatches"></div>

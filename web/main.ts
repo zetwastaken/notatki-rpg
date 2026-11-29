@@ -1,5 +1,6 @@
 import './styles.css'
-import { errorMessage, Reader, readStorage, request, select, writeStorage } from './common'
+import './dark-theme.css'
+import { errorMessage, Reader, readStorage, request, select, toggle, writeStorage } from './common'
 import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
 import { profileDialog } from './profile'
@@ -14,6 +15,48 @@ const mapsTab = select(app, '#tab-maps')
 const notesTab = select(app, '#tab-notes')
 const nickName = select(app, '#nick-name')
 const profileButton = select(app, '#nick-show')
+const shortcuts = select<HTMLDialogElement>(app, '#shortcuts')
+const themeButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'))
+
+function displayTheme(preference: unknown) {
+  const theme = preference === 'dark' ? 'dark' : 'light'
+  document.documentElement.dataset.theme = theme
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#171512' : '#211c17')
+  for (const button of themeButtons) toggle(button, button.dataset.themeChoice === theme)
+}
+
+displayTheme(readStorage('theme'))
+for (const button of themeButtons) {
+  button.onclick = () => {
+    displayTheme(button.dataset.themeChoice)
+    writeStorage('theme', button.dataset.themeChoice)
+  }
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === 'atlas.theme') displayTheme(readStorage('theme'))
+})
+
+app.addEventListener('click', (event) => {
+  const target = event.target
+  if (!(target instanceof Element)) return
+  const action = target.closest('.action-list button:not(:disabled)')
+  for (const menu of app.querySelectorAll<HTMLDetailsElement>('.more-actions[open]')) {
+    if (!menu.contains(target) || action) {
+      const restore = action && menu.contains(action) && document.activeElement === action
+      menu.open = false
+      if (restore) menu.querySelector('summary')?.focus({ preventScroll: true })
+    }
+  }
+})
+app.addEventListener('keydown', (event) => {
+  const target = event.target
+  if (event.key !== 'Escape' || event.isComposing || !(target instanceof Element) || app.querySelector('dialog[open]')) return
+  const menu = target.closest<HTMLDetailsElement>('.more-actions[open]')
+  if (!menu) return
+  menu.open = false
+  menu.querySelector('summary')?.focus({ preventScroll: true })
+  event.preventDefault()
+}, true)
 
 let player = readStorage<Player>('player')
 let players: Player[] = []
@@ -116,6 +159,8 @@ const showProfile = profileDialog(app, () => player, (profile) => {
 mapsTab.onclick = () => show('maps')
 notesTab.onclick = () => show('notes')
 profileButton.onclick = showProfile
+select(app, '#shortcuts-open').onclick = () => shortcuts.showModal()
+select(app, '#shortcuts-close').onclick = () => shortcuts.close()
 for (const name of ['online', 'pageshow', 'focus']) window.addEventListener(name, () => void refresh())
 document.addEventListener('visibilitychange', () => void refresh())
 window.addEventListener('atlas:storage-error', () => {

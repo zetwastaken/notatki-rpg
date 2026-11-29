@@ -1,0 +1,50 @@
+:root[data-theme="dark"] {
+  --bg: #171512;
+  --sidebar: #1c1915;
+  --panel: #27221b;
+  --line: #453a2d;
+  --line-strong: #735e46;
+  --ink: #f1e6d1;
+  --muted: #c5b49d;
+}
+
+:root[data-theme="dark"] :is(.masthead, .work-heading, .map-footer, .draw-actions, .markdown-tools) {
+  background-color: #1b1814;
+}
+
+:root[data-theme="dark"] .map-stage {
+  background-image:
+    linear-gradient(130deg, #15120fe8, #1b1712a8 50%, #15120fec),
+    url("./assets/opacus.jpg");
+}
+
+:root[data-theme="dark"] .note-preview {
+  --ink: #f0e3cc;
+  --muted: #c6b59c;
+  --line: #5e4e3a;
+  --line-strong: #7d674d;
+  --panel: #32281f;
+  --gold: #e4bf83;
+  --green: #e4bf83;
+  color-scheme: dark;
+  background-color: #251e18;
+  background-image:
+    linear-gradient(90deg, #241d18 12%, #272018f9 55%, #2b2119e7),
+    url("./assets/opacus.jpg");
+  box-shadow: inset 0 1px #674e36;
+}
+
+:root[data-theme="dark"] .note-preview .prose { text-shadow: none }
+:root[data-theme="dark"] .note-preview .prose :is(h1, h2, h3) { color: #e9c99a }
+:root[data-theme="dark"] .note-preview .prose h2 { border-color: #6c533a }
+:root[data-theme="dark"] .note-preview .prose a { color: var(--gold) }
+:root[data-theme="dark"] .note-preview .prose a:focus-visible { outline-color: var(--gold) }
+:root[data-theme="dark"] .note-preview .prose :is(blockquote, .callout, .embedded-note) {
+  background: #33281d;
+  border-color: #795e44;
+}
+:root[data-theme="dark"] .note-preview .prose :is(code, pre, .tag) {
+  color: var(--ink);
+  background: #382b20;
+}
+:root[data-theme="dark"] .note-preview .prose pre code { background: transparent }

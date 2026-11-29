@@ -9,13 +9,15 @@ import {
 } from './common'
 import { actionName, activityHeading, playerBadge } from './activity'
 import { mapColorDialog, type ColorSelection } from './colors'
+import { mobileSidebar } from './sidebar'
 import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Player, Point, Shape } from './types'
 
 const shapeNames = { pin: 'Pinezka', route: 'Trasa', area: 'Obszar', rectangle: 'Prostokąt' }
+const drawKinds = Object.keys(shapeNames) as Shape['kind'][]
 const geomanShapes = { pin: 'Marker', route: 'Line', area: 'Polygon', rectangle: 'Rectangle' } as const
 const operationKey = (id: string) => 'operation.' + id
 type Pending = { operation: Operation; problem?: string; current?: Feature | null }
-type Edit = { feature: Feature; layer: DrawLayer; moving: boolean }
+type Edit = { feature: Feature; layer: DrawLayer; moving: boolean; moveButton: HTMLButtonElement; moveBack: HTMLButtonElement }
 type DrawLayer = L.Marker | L.Polyline | L.Polygon | L.Rectangle
 const point = (latLng: L.LatLng): Point => [Number(latLng.lng.toFixed(5)), Number(latLng.lat.toFixed(5))]
 const latLng = (value: Point): L.LatLngTuple => [value[1], value[0]]
@@ -24,6 +26,33 @@ function icon(color: string) {
   const pin = element('span', 'map-pin')
   pin.style.setProperty('--pin-color', color)
   return L.divIcon({ html: pin, className: 'atlas-pin', iconSize: [44, 44], iconAnchor: [22, 34] })
+}
+
+function featureTitle(feature: Feature) {
+  return feature.label || (feature.notePath ? noteName(feature.notePath) : '')
+}
+
+function showFeatureLabel(layer: DrawLayer, feature: Feature, open: () => void) {
+  const title = featureTitle(feature)
+  if (!title) return
+  const offset = feature.kind === 'pin' ? -29 : feature.kind === 'route' ? -4 : 0
+  const label = element('button')
+  label.type = 'button'
+  label.append(element('span', '', title))
+  label.setAttribute('aria-controls', 'feature-panel')
+  label.addEventListener('click', (event) => {
+    if (event.detail !== 0) return
+    event.stopPropagation()
+    open()
+  })
+  layer.bindTooltip(label, {
+    permanent: true, interactive: true, className: 'map-feature-label', opacity: 1,
+    direction: offset ? 'top' : 'center', offset: L.point(0, offset),
+  })
+  layer.on('tooltipopen', ({ tooltip }) => tooltip.getElement()?.removeAttribute('role'))
+  if (layer instanceof L.Polyline) {
+    layer.on('pm:change', () => layer.getTooltip()?.setLatLng(layer.getCenter()))
+  }
 }
 
 function colorButton(label: string, color: string, onClick: () => void) {
@@ -60,7 +89,7 @@ export class MapsView {
   private info?: MapInfo
   private image?: L.ImageOverlay
   private imageVersion?: string | null
-  private picker: HTMLElement
+  private showList: ReturnType<typeof mobileSidebar>
   private list: HTMLElement
   private details: HTMLElement
   private tools: HTMLElement
@@ -68,9 +97,9 @@ export class MapsView {
   private status: HTMLElement
   private warning: HTMLElement
   private alerts: HTMLElement
-  private browse: HTMLElement
-  private draw: HTMLElement
+  private draw: HTMLButtonElement
   private showLayer: HTMLElement
+  private labelPane: HTMLElement
   private pickColor: ReturnType<typeof mapColorDialog>
   private configs: MapInfo[] = []
   private overlay?: Overlay
@@ -98,7 +127,7 @@ export class MapsView {
     private openNote: (path: string) => void,
   ) {
     this.mapElement = select(root, '#map-canvas')
-    this.picker = select(root, '#maps-panel')
+    this.showList = mobileSidebar(root, 'maps')
     this.list = select(root, '#map-list')
     this.details = select(root, '#feature-panel')
     this.tools = select(root, '#draw-tools')
@@ -106,7 +135,6 @@ export class MapsView {
     this.status = select(root, '#map-status')
     this.warning = select(root, '#image-warning')
     this.alerts = select(root, '#map-alerts')
-    this.browse = select(root, '#map-browse')
     this.draw = select(root, '#map-draw')
     this.showLayer = select(root, '#layer-toggle')
     this.pickColor = mapColorDialog(root, () => this.player().color)
@@ -115,11 +143,15 @@ export class MapsView {
       crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0.25, zoomDelta: 0.5,
       minZoom: -10, maxZoom: 5, zoomAnimation: motion, fadeAnimation: motion, markerZoomAnimation: motion,
     })
+    this.labelPane = this.map.getPane('tooltipPane')!
     this.layerGroup.addTo(this.map)
     this.map.setView([0, 0], 0)
     this.map.pm.setLang('pl')
     this.map.pm.setGlobalOptions({ snappable: false, allowSelfIntersection: false })
     this.map.on('pm:create', ({ layer }) => this.created(layer as DrawLayer))
+    this.map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
+      if (this.edit?.moving) this.moveTo(latlng)
+    })
     this.map.on('pm:drawstart', ({ shape, workingLayer }) => {
       this.vertices = 0
       if (workingLayer instanceof L.Marker || workingLayer instanceof L.Polyline) this.drawingLayer = workingLayer
@@ -142,10 +174,17 @@ export class MapsView {
     select(root, '#zoom-in').addEventListener('click', () => this.map.zoomIn())
     select(root, '#zoom-out').addEventListener('click', () => this.map.zoomOut())
     select(root, '#zoom-fit').addEventListener('click', () => this.fit())
-    select(root, '#maps-show').addEventListener('click', () => this.showList(true))
-    select(root, '#maps-hide').addEventListener('click', () => this.showList(false))
-    this.browse.addEventListener('click', () => this.mode(false))
-    this.draw.addEventListener('click', () => this.mode(true))
+    root.addEventListener('keydown', (event) => this.shortcuts(event))
+    this.draw.addEventListener('click', () => {
+      if (this.tool) this.dismissDraw()
+      else {
+        this.mode(!this.drawing)
+        if (this.drawing) this.draw.focus({ preventScroll: true })
+      }
+    })
+    document.addEventListener('click', (event) => {
+      if (this.drawing && !this.tool && !(event.target as Element).closest('.map-actions, dialog')) this.mode(false)
+    })
     this.showLayer.addEventListener('click', () => this.visibility(!this.shown))
     window.addEventListener('storage', (event) => {
       if (event.key?.startsWith('atlas.operation.')) {
@@ -165,11 +204,6 @@ export class MapsView {
     if (!this.mapElement.clientWidth || !this.mapElement.clientHeight) return
     this.map.invalidateSize({ animate: false, debounceMoveend: true })
     if (this.needsFit) this.fit()
-  }
-
-  private showList(show: boolean) {
-    this.picker.classList.toggle('panel-open', show)
-    select(this.root, '#maps-show').setAttribute('aria-expanded', String(show))
   }
 
   setMaps(configs: MapInfo[]) {
@@ -314,6 +348,7 @@ export class MapsView {
       markerStyle: { icon: icon(color), draggable: false },
     })
     this.renderTools()
+    this.mapElement.focus({ preventScroll: true })
   }
 
   private cancelDraw() {
@@ -325,14 +360,20 @@ export class MapsView {
   }
 
   private renderTools() {
-    toggle(this.browse, !this.drawing)
-    toggle(this.draw, this.drawing)
+    this.draw.textContent = this.tool ? 'Anuluj' : '＋ Dodaj'
+    this.draw.classList.toggle('accent', !this.tool)
+    this.draw.setAttribute('aria-expanded', String(this.drawing && !this.tool))
     this.mapElement.classList.toggle('draw-active', Boolean(this.tool))
-    this.tools.hidden = !this.drawing
+    this.labelPane.inert = Boolean(this.tool || this.edit)
+    this.tools.hidden = !this.drawing || Boolean(this.tool)
     this.actions.hidden = !this.tool
-    this.tools.replaceChildren(...Object.entries(shapeNames).map(([key, name]) => {
-      const kind = key as Shape['kind']
-      const control = button(name, () => this.startDraw(kind))
+    this.tools.replaceChildren(...drawKinds.map((kind, index) => {
+      const control = button(shapeNames[kind], () => this.startDraw(kind))
+      const icon = element('span', 'shape-icon', { pin: '•', route: '⟋', area: '◇', rectangle: '▭' }[kind])
+      icon.setAttribute('aria-hidden', 'true')
+      control.prepend(icon)
+      control.title = `${shapeNames[kind]} (${index + 1})`
+      control.setAttribute('aria-keyshortcuts', String(index + 1))
       toggle(control, kind === this.tool)
       return control
     }))
@@ -350,25 +391,74 @@ export class MapsView {
       return
     }
     const buttons = []
-    const text = kind === 'pin' ? 'Dotknij mapy, aby wstawić pinezkę.'
+    const text = kind === 'pin' ? 'Wskaż miejsce na mapie, aby wstawić pinezkę.'
       : kind === 'rectangle' ? 'Wskaż dwa przeciwległe narożniki.'
         : 'Wskaż kolejne wierzchołki na mapie.'
     if (kind === 'route' || kind === 'area') {
-      buttons.push(button('Zakończ', () => {
-        if (!this.map.pm.finishDraw()) this.actionMessage(kind === 'route'
-          ? 'Trasa wymaga co najmniej dwóch punktów.' : 'Obszar wymaga co najmniej trzech punktów.')
-      }, 'accent'))
-      buttons.push(button('Cofnij punkt', () => {
-        if (this.vertices === 0) return
-        if (this.vertices === 1) { this.startDraw(kind); return }
-        // Geoman Free uses this same callback for its built-in Remove last vertex toolbar action.
-        const draw = this.map.pm.Draw[geomanShapes[kind]] as { _removeLastVertex?: () => void }
-        draw._removeLastVertex?.()
-        this.vertices--
-      }))
+      const finish = button('Zakończ', () => this.finishDraw(kind), 'accent')
+      finish.title = 'Zakończ (Enter)'
+      finish.setAttribute('aria-keyshortcuts', 'Enter')
+      const undo = button('Cofnij punkt', () => this.undoVertex(kind))
+      undo.title = 'Cofnij punkt (Backspace)'
+      undo.setAttribute('aria-keyshortcuts', 'Backspace')
+      buttons.push(finish, undo)
     }
-    buttons.push(button('Anuluj', () => { this.cancelDraw(); this.renderTools() }))
-    this.actions.replaceChildren(element('span', 'draw-hint', text), ...buttons)
+    const hint = element('span', 'draw-hint', ' · ' + text)
+    hint.prepend(element('strong', '', shapeNames[kind]))
+    this.actions.replaceChildren(hint, ...buttons)
+  }
+
+  private finishDraw(kind: 'route' | 'area') {
+    if (!this.map.pm.finishDraw()) this.actionMessage(kind === 'route'
+      ? 'Trasa wymaga co najmniej dwóch punktów.' : 'Obszar wymaga co najmniej trzech punktów.')
+  }
+
+  private undoVertex(kind: 'route' | 'area') {
+    if (this.vertices === 0) return
+    if (this.vertices === 1) { this.startDraw(kind); return }
+    // Geoman Free uses this callback for its built-in Remove last vertex action.
+    const draw = this.map.pm.Draw[geomanShapes[kind]] as { _removeLastVertex?: () => void }
+    draw._removeLastVertex?.()
+    this.vertices--
+  }
+
+  private dismissDraw() {
+    this.mode(false)
+    this.alerts.replaceChildren()
+    this.draw.focus({ preventScroll: true })
+  }
+
+  private shortcuts(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.isComposing || (event.target as Element).closest('dialog[open]')) return
+    if (this.edit && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      if (!event.repeat) this.details.querySelector('form')?.requestSubmit()
+      return
+    }
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+    if (event.key === 'Escape') {
+      if (this.tool) this.dismissDraw()
+      else if (this.edit?.moving) this.setMoveMode(false)
+      else if (this.edit) this.dismissEdit()
+      else if (this.drawing) {
+        this.mode(false)
+        this.draw.focus({ preventScroll: true })
+      } else if (this.selected) this.clearSelection(true)
+      else return
+    } else if (event.target === this.mapElement && event.key === '0') {
+      this.fit()
+    } else if (event.target === this.mapElement && !this.edit) {
+      const kind = /^[1-4]$/u.test(event.key) ? drawKinds[Number(event.key) - 1] : undefined
+      if (kind) {
+        if (!this.drawing) this.mode(true)
+        if (this.tool !== kind) this.startDraw(kind)
+      } else if (this.tool === 'route' || this.tool === 'area') {
+        if (event.key === 'Enter') this.finishDraw(this.tool)
+        else if (event.key === 'Backspace') this.undoVertex(this.tool)
+        else return
+      } else return
+    } else return
+    event.preventDefault()
   }
 
   private actionMessage(message: string) {
@@ -381,6 +471,7 @@ export class MapsView {
     this.drawColor = undefined
     layer.remove()
     this.cancelDraw()
+    this.drawing = false
     this.renderTools()
     if (!kind || !this.info) return
     const shape = shapeFrom(layer, kind)
@@ -423,9 +514,10 @@ export class MapsView {
 
   private makeLayer(feature: Feature, color: string): DrawLayer {
     const style: L.PathOptions = { color, weight: 3, fillOpacity: 0.2 }
-    if (feature.kind === 'pin') return L.marker(latLng(feature.coordinates), {
-      icon: icon(color), title: feature.label || shapeNames.pin, alt: feature.label || shapeNames.pin,
-    })
+    if (feature.kind === 'pin') {
+      const title = featureTitle(feature) || shapeNames.pin
+      return L.marker(latLng(feature.coordinates), { icon: icon(color), title, alt: title })
+    }
     const locations = feature.coordinates.map(latLng)
     if (feature.kind === 'rectangle') return L.rectangle(L.latLngBounds(locations), style)
     if (feature.kind === 'area') return L.polygon(locations, style)
@@ -466,13 +558,10 @@ export class MapsView {
       if (this.records.has(id)) continue
       const color = this.featureColor(item)
       const layer = this.makeLayer(item, color)
+      showFeatureLabel(layer, item, () => this.selectFeature(id))
       layer.on('add', () => layer.getElement()?.setAttribute('data-feature-id', id))
       layer.addTo(this.layerGroup)
-      layer.on('click', () => {
-        if (this.tool || this.edit) return
-        this.selected = item.id
-        this.renderDetails()
-      })
+      layer.on('click', () => this.selectFeature(id))
       this.records.set(id, { item, layer, color })
     }
     if (!this.edit) this.renderDetails()
@@ -480,10 +569,23 @@ export class MapsView {
     this.renderStatus()
   }
 
-  private clearSelection() {
+  private selectFeature(id: string) {
+    if (this.tool || this.edit) return
+    this.selected = id
+    this.renderDetails()
+    this.details.querySelector('h3')?.focus({ preventScroll: true })
+  }
+
+  private clearSelection(restoreFocus = false) {
+    const record = this.selected ? this.records.get(this.selected) : undefined
     this.cancelEdit()
     this.selected = undefined
     this.details.hidden = true
+    if (restoreFocus) {
+      const target = record?.layer.getTooltip()?.getElement()?.querySelector('button')
+      const control = target?.isConnected ? target : this.mapElement
+      control.focus({ preventScroll: true })
+    }
   }
 
   private renderDetails() {
@@ -498,10 +600,12 @@ export class MapsView {
     if (this.details.dataset.feature === detailKey && this.details.querySelector('.feature-summary')) return
     this.details.dataset.feature = detailKey
     const title = element('div', 'feature-summary')
-    const name = element('h3', '', item.label || shapeNames[item.kind])
+    const name = element('h3', '', featureTitle(item) || shapeNames[item.kind])
+    name.tabIndex = -1
     const author = element('p', 'feature-attribution muted', 'Autor ')
     author.append(playerBadge(creator?.name ?? item.author, creator?.color ?? item.color))
-    const close = button('Zamknij', () => this.clearSelection(), 'quiet')
+    const close = button('×', () => this.clearSelection(true), 'quiet feature-close')
+    close.setAttribute('aria-label', 'Zamknij szczegóły')
     title.append(element('div'), close)
     title.firstElementChild!.append(name, author)
     if (editor) {
@@ -509,13 +613,13 @@ export class MapsView {
       edited.append(playerBadge(editor.name, editor.color))
       title.firstElementChild!.append(edited)
     }
-    const actions = element('div', 'row wrap')
+    const actions = element('div', 'row wrap feature-quick')
     if (item.notePath) {
-      const link = button('Otwórz notatkę', () => this.openNote(item.notePath!))
+      const link = button('Otwórz notatkę', () => this.openNote(item.notePath!), 'accent')
       link.disabled = !noteAvailable
       actions.append(link)
     }
-    const editing = button('Edytuj', () => this.beginEdit(record), 'accent')
+    const editing = button('Edytuj', () => this.beginEdit(record), noteAvailable ? '' : 'accent')
     const remove = button('Usuń', () => {
       if (!this.info || !window.confirm('Usunąć to zaznaczenie z warstwy graczy?')) return
       this.clearSelection()
@@ -525,7 +629,15 @@ export class MapsView {
     }, 'danger')
     const pending = [...this.outbox.values()].some(({ operation }) => operation.mapId === this.info?.id && operation.id === item.id)
     editing.disabled = remove.disabled = pending
-    actions.append(editing, remove)
+    const more = element('details', 'more-actions')
+    const summary = element('summary')
+    const dots = element('span', '', '⋯')
+    dots.setAttribute('aria-hidden', 'true')
+    summary.append(dots, element('span', 'sr-only', 'Więcej opcji zaznaczenia'))
+    const list = element('div', 'action-list')
+    list.append(remove)
+    more.append(summary, list)
+    actions.append(editing, more)
     this.details.replaceChildren(title, actions)
   }
 
@@ -550,7 +662,13 @@ export class MapsView {
       field.append(input)
       fields.append(field)
     }
-    this.edit = { feature: item, layer, moving: false }
+    const move = button(layer instanceof L.Marker ? 'Przenieś' : 'Przesuń cały kształt', () => this.setMoveMode(!this.edit?.moving))
+    const moveBack = button('Wróć do edycji', () => this.setMoveMode(false), 'move-back')
+    moveBack.hidden = true
+    toggle(move, false)
+    this.edit = { feature: item, layer, moving: false, moveButton: move, moveBack }
+    this.draw.disabled = true
+    this.labelPane.inert = true
     const center = layer instanceof L.Marker ? layer.getLatLng() : layer.getBounds().getCenter()
     this.details.classList.toggle('edit-top', this.map.latLngToContainerPoint(center).y > this.map.getSize().y / 2)
     if (layer instanceof L.Marker) {
@@ -570,29 +688,14 @@ export class MapsView {
     fields.insertBefore(changeColor, fields.lastElementChild)
     const save = element('button', 'accent', 'Zapisz zaznaczenie')
     save.type = 'submit'
-    actions.append(save, button('Anuluj', () => {
-      this.cancelEdit()
-      this.paint()
-    }))
-    if (!(layer instanceof L.Marker)) {
-      const move = button('Przesuń cały kształt', () => {
-        if (!this.edit) return
-        this.edit.moving = !this.edit.moving
-        toggle(move, this.edit.moving)
-        if (this.edit.moving) {
-          layer.pm.disable()
-          layer.pm.enableLayerDrag()
-        } else {
-          layer.pm.disableLayerDrag()
-          layer.pm.enable({ snappable: false, allowSelfIntersection: false })
-        }
-      })
-      toggle(move, false)
-      actions.append(move)
-    }
+    save.title = 'Zapisz zaznaczenie (Ctrl/⌘+S)'
+    save.setAttribute('aria-keyshortcuts', 'Control+S Meta+S')
+    actions.append(save, button('Anuluj', () => this.dismissEdit()), move)
     const hint = layer instanceof L.Marker ? 'Przeciągnij pinezkę, aby zmienić jej położenie.'
       : 'Przeciągnij uchwyty, aby zmienić kształt.'
-    form.append(element('p', 'muted', hint), fields, actions)
+    const instructions = element('p', 'muted', hint)
+    instructions.tabIndex = -1
+    form.append(instructions, fields, actions, moveBack)
     form.onsubmit = (event) => {
       event.preventDefault()
       if (!this.info) return
@@ -606,6 +709,53 @@ export class MapsView {
       })
     }
     this.details.replaceChildren(form)
+    instructions.focus({ preventScroll: true })
+  }
+
+  private setMoveMode(moving: boolean) {
+    if (!this.edit) return
+    const { layer, moveButton, moveBack } = this.edit
+    this.edit.moving = moving
+    toggle(moveButton, moving)
+    this.details.classList.toggle('picking-location', moving)
+    this.mapElement.classList.toggle('picking-location', moving)
+    moveBack.hidden = !moving
+    if (layer instanceof L.Polyline) {
+      if (moving) {
+        layer.pm.disable()
+        layer.pm.enableLayerDrag()
+      } else {
+        layer.pm.disableLayerDrag()
+        layer.pm.enable({ snappable: false, allowSelfIntersection: false })
+      }
+    }
+    if (moving) this.actionMessage(layer instanceof L.Marker
+      ? 'Wskaż nowe miejsce pinezki na mapie.' : 'Wskaż na mapie nowe miejsce środka kształtu.')
+    else this.alerts.replaceChildren()
+    const control = moving ? moveBack : moveButton
+    control.focus({ preventScroll: true })
+  }
+
+  private moveTo(target: L.LatLng) {
+    if (!this.edit) return
+    const { layer, feature } = this.edit
+    if (layer instanceof L.Marker) {
+      if (!this.validShape({ kind: 'pin', coordinates: point(target) })) return
+      layer.setLatLng(target)
+    } else {
+      const shape = shapeFrom(layer, feature.kind)
+      if (shape.kind === 'pin') return
+      const center = layer.getBounds().getCenter()
+      const coordinates = shape.coordinates.map(([x, y]): Point => [
+        x + target.lng - center.lng, y + target.lat - center.lat,
+      ])
+      if (!this.validShape({ ...shape, coordinates })) return
+      const locations = coordinates.map(latLng)
+      if (layer instanceof L.Rectangle) layer.setBounds(L.latLngBounds(locations))
+      else layer.setLatLngs(locations)
+      layer.getTooltip()?.setLatLng(layer.getCenter())
+    }
+    this.setMoveMode(false)
   }
 
   private renderHistory() {
@@ -631,10 +781,20 @@ export class MapsView {
     if (layer instanceof L.Marker) layer.dragging?.disable()
     else if (moving) layer.pm.disableLayerDrag()
     else layer.pm.disable()
-    this.details.classList.remove('edit-top')
+    this.details.classList.remove('edit-top', 'picking-location')
+    this.mapElement.classList.remove('picking-location')
     this.layerGroup.removeLayer(layer)
     this.records.delete(feature.id)
     this.edit = undefined
+    this.draw.disabled = false
+    this.labelPane.inert = Boolean(this.tool)
+  }
+
+  private dismissEdit() {
+    this.cancelEdit()
+    this.alerts.replaceChildren()
+    this.paint()
+    this.details.querySelector('h3')?.focus({ preventScroll: true })
   }
 
   private collectOperations() {

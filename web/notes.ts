@@ -1,15 +1,16 @@
 import { basicSetup } from 'codemirror'
 import { markdown } from '@codemirror/lang-markdown'
-import { EditorView } from '@codemirror/view'
+import { EditorView, keymap } from '@codemirror/view'
 import { EditorState, Transaction } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import {
   ApiError, button, element, errorMessage, noteName, noteUrl, readStorage, Reader, request,
-  select, sortPolish, storedKeys, toggle, uuid, writeStorage,
+  select, sortPolish, storedKeys, uuid, writeStorage,
 } from './common'
 import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
 import { activityHeading } from './activity'
+import { mobileSidebar } from './sidebar'
 import type { Note, NoteChange, NoteIndex, Player } from './types'
 
 export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
@@ -61,7 +62,7 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
 
 export class NotesView {
   private readonly list: HTMLElement
-  private readonly panel: HTMLElement
+  private readonly showList: ReturnType<typeof mobileSidebar>
   private readonly search: HTMLInputElement
   private readonly title: HTMLElement
   private readonly message: HTMLElement
@@ -75,6 +76,7 @@ export class NotesView {
   private readonly saveButton: HTMLButtonElement
   private readonly deleteButton: HTMLButtonElement
   private readonly historyButton: HTMLButtonElement
+  private readonly more: HTMLDetailsElement
   private readonly historyDialog: HTMLDialogElement
   private historyReader?: Reader<NoteChange[]>
   private historyKey = ''
@@ -92,7 +94,7 @@ export class NotesView {
 
   constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>, private resolvePlayer: (player: Player) => Player) {
     this.list = select(root, '#notes-list')
-    this.panel = select(root, '#notes-panel')
+    this.showList = mobileSidebar(root, 'notes')
     this.search = select(root, '#note-search')
     this.title = select(root, '#note-title')
     this.message = select(root, '#note-message')
@@ -106,14 +108,17 @@ export class NotesView {
     this.saveButton = select(root, '#note-save')
     this.deleteButton = select(root, '#note-delete')
     this.historyButton = select(root, '#note-history-open')
+    this.more = select(root, '#note-more')
     this.historyDialog = select(root, '#note-history')
     this.createDialog = select(root, '#create-note')
     this.search.addEventListener('input', () => this.renderList())
-    select(root, '#notes-show').addEventListener('click', () => this.showList(true))
-    select(root, '#notes-hide').addEventListener('click', () => this.showList(false))
     select(root, '#create-open').addEventListener('click', () => this.create('note'))
     select(root, '#create-folder-open').addEventListener('click', () => this.create('folder'))
-    this.previewButton.addEventListener('click', () => this.mode(false))
+    this.previewButton.addEventListener('click', () => {
+      if (this.state) void this.save(this.state)
+      this.mode(false)
+      this.editButton.focus({ preventScroll: true })
+    })
     this.editButton.addEventListener('click', () => this.mode(true))
     this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
     this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
@@ -142,11 +147,6 @@ export class NotesView {
   }
 
   hasPending() { return [...this.states.values()].some((state) => state.draft || state.busy) }
-
-  private showList(show: boolean) {
-    this.panel.classList.toggle('panel-open', show)
-    select(this.root, '#notes-show').setAttribute('aria-expanded', String(show))
-  }
 
   private renderList(revealFolder?: string) {
     const filter = this.search.value.trim().normalize('NFC').toLowerCase()
@@ -339,6 +339,7 @@ export class NotesView {
         doc: lf(text),
         extensions: [
           basicSetup, markdown(), highlighting, EditorView.lineWrapping, EditorView.theme({}, { dark: true }),
+          keymap.of([{ key: 'Mod-s', run: () => { void this.save(state, true); return true } }]),
           EditorView.contentAttributes.of({ 'aria-label': 'Treść notatki', spellcheck: 'true', autocapitalize: 'sentences' }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged || update.transactions.some((item) => item.annotation(Transaction.remote))) return
@@ -491,7 +492,7 @@ export class NotesView {
       ?? (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : this.notice)
     this.status.textContent = status
     this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
-    this.saveButton.hidden = !this.editing
+    this.saveButton.hidden = !state?.draft
     this.saveButton.disabled = !state?.draft || Boolean(state.busy || state.composing || state.conflict || state.missing)
     this.deleteButton.hidden = !state?.server
     this.deleteButton.disabled = Boolean(state?.busy || state?.draft || state?.orphan || state?.composing)
@@ -575,8 +576,9 @@ export class NotesView {
     const ready = Boolean(state?.server || state?.draft)
     this.editButton.disabled = !ready || state?.busy === 'delete'
     this.previewButton.disabled = !ready
-    toggle(this.editButton, this.editing)
-    toggle(this.previewButton, !this.editing)
+    this.editButton.hidden = !ready || this.editing
+    this.previewButton.hidden = !ready || !this.editing
+    this.more.hidden = !ready
     this.writePane.hidden = !this.editing || !ready
     this.preview.hidden = this.editing && ready
     this.renderMessage(state)
@@ -602,6 +604,11 @@ export class NotesView {
             this.embedReaders.set(path, reader)
             return reader.get()
           })
+          const heading = pane.querySelector(':scope > h1:first-child, :scope > .tag-row + h1')
+          if (heading?.textContent?.trim().normalize('NFC') === noteName(state.path).normalize('NFC')) {
+            heading.classList.add('note-title-anchor')
+            heading.setAttribute('aria-hidden', 'true')
+          }
           this.preview.replaceChildren(pane)
           this.previewKey = { path: state.path, text, index: this.index }
         }
