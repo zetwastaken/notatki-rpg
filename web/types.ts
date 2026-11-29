@@ -26,6 +26,7 @@ export type Shape = { kind: 'pin'; coordinates: Point } | {
   kind: 'route' | 'area' | 'rectangle'; coordinates: Point[]
 }
 export type FeatureInput = Shape & { color: string; label: string; notePath: string | null }
+export type MapColorChoice = 'profile' | 'custom' | 'keep'
 export type Feature = FeatureInput & {
   id: string
   version: number
@@ -34,11 +35,12 @@ export type Feature = FeatureInput & {
   updatedAt: string
   createdBy?: Player
   editedBy?: Player
+  colorBy?: Player | null
 }
 export type MapChange = Change & { featureId: string; kind: Shape['kind']; label: string; changes: string[] }
 export type Overlay = { mapId: string; revision: number; features: Feature[]; history?: MapChange[] }
 export type Operation = { mapId: string; id: string; operationId: string } & (
-  | { action: 'create'; feature: FeatureInput; author: string }
-  | { action: 'update'; feature: FeatureInput; baseVersion: number }
+  | { action: 'create'; feature: FeatureInput; author: string; colorChoice?: Exclude<MapColorChoice, 'keep'> }
+  | { action: 'update'; feature: FeatureInput; baseVersion: number; colorChoice?: MapColorChoice }
   | { action: 'delete'; baseVersion: number }
 )

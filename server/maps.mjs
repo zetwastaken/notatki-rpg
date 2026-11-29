@@ -1,6 +1,7 @@
 import { access, lstat, mkdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
+import { colorOwner, nextMapColor } from '../shared/map-colors.mjs'
 import { historyLimit } from './history.mjs'
 import {
   atomicWrite, HttpError, invalid, locate, missing, openFile, readLimited,
@@ -198,12 +199,14 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
 
   async function mutate(mapId, action, featureId, body, actor) {
     const map = getMap(mapId)
-    const { operationId, baseVersion } = body ?? {}
+    const { operationId, baseVersion, colorChoice } = body ?? {}
     const author = actor?.name ?? body?.author
     if (!isUuid(featureId) || !isUuid(operationId)
       || (action !== 'create' && (!Number.isSafeInteger(baseVersion) || baseVersion < 1))) {
       throw invalid('Operacja wymaga identyfikatora i wersji zaznaczenia.')
     }
+    if (colorChoice !== undefined && (action === 'delete' || !['profile', 'custom', 'keep'].includes(colorChoice)
+      || (action === 'create' && colorChoice === 'keep'))) throw invalid('Nieprawidłowy wybór koloru.')
     return write(map.id, async () => {
       const overlay = await readOverlay(map)
       const position = overlay.features.findIndex(({ id }) => id === featureId)
@@ -231,12 +234,14 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
         overlay.features.splice(position, 1)
         overlay.deleted.push({ id: featureId, operationId, createdOperation: feature.createdOperation })
       } else {
-        const next = featureInput(actor ? { ...body.feature, color: actor.color } : body.feature, map)
+        const paint = nextMapColor(colorChoice, body.feature?.color, feature, actor)
+        const next = featureInput({ ...body.feature, color: paint.color }, map)
+        const colorBinding = paint.colorBy === undefined ? {} : { colorBy: paint.colorBy }
         if (next.kind === 'area') checkEdges(next.coordinates)
         if (next.notePath && next.notePath !== feature?.notePath) await getNote(next.notePath)
         if (action === 'create') {
           current = {
-            ...next, id: featureId, author: author.trim(), version: 1, createdAt: now, updatedAt: now,
+            ...next, ...colorBinding, id: featureId, author: author.trim(), version: 1, createdAt: now, updatedAt: now,
             createdOperation: operationId, lastOperation: operationId,
             ...(actor ? { createdBy: actor } : {}),
           }
@@ -246,8 +251,10 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
           if (JSON.stringify(next.coordinates) !== JSON.stringify(feature.coordinates)) changes.push('Położenie lub kształt')
           if (next.label !== feature.label) changes.push('Podpis')
           if (next.notePath !== feature.notePath) changes.push('Powiązana notatka')
+          if ((colorChoice === 'custom' || colorChoice === 'profile')
+            && (next.color !== feature.color || paint.colorBy?.id !== colorOwner(feature)?.id)) changes.push('Kolor')
           current = {
-            ...feature, ...next, version: feature.version + 1, updatedAt: now, lastOperation: operationId,
+            ...feature, ...next, ...colorBinding, version: feature.version + 1, updatedAt: now, lastOperation: operationId,
             ...(actor ? { editedBy: actor } : {}),
           }
           overlay.features[position] = current

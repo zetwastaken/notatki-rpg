@@ -2,11 +2,13 @@ import L from 'leaflet'
 import '@geoman-io/leaflet-geoman-free'
 import 'leaflet/dist/leaflet.css'
 import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css'
+import { colorOwner, nextMapColor } from '../shared/map-colors.mjs'
 import {
   ApiError, button, element, errorMessage, noteName, readStorage, Reader, request,
   select, sortPolish, storedKeys, toggle, uuid, writeStorage,
 } from './common'
 import { actionName, activityHeading, playerBadge } from './activity'
+import { mapColorDialog, type ColorSelection } from './colors'
 import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Player, Point, Shape } from './types'
 
 const shapeNames = { pin: 'Pinezka', route: 'Trasa', area: 'Obszar', rectangle: 'Prostokąt' }
@@ -22,6 +24,20 @@ function icon(color: string) {
   const pin = element('span', 'map-pin')
   pin.style.setProperty('--pin-color', color)
   return L.divIcon({ html: pin, className: 'atlas-pin', iconSize: [44, 44], iconAnchor: [22, 34] })
+}
+
+function colorButton(label: string, color: string, onClick: () => void) {
+  const control = button(label, onClick, 'color-trigger')
+  const dot = element('span', 'profile-dot')
+  dot.setAttribute('aria-hidden', 'true')
+  control.prepend(dot)
+  control.style.setProperty('--actor-color', color)
+  return control
+}
+
+function previewLayerColor(layer: DrawLayer | undefined, color: string) {
+  if (layer instanceof L.Marker) layer.getElement()?.querySelector<HTMLElement>('.map-pin')?.style.setProperty('--pin-color', color)
+  else layer?.setStyle({ color, fillColor: color })
 }
 
 function shapeFrom(layer: DrawLayer, kind: Shape['kind']): Shape {
@@ -55,6 +71,7 @@ export class MapsView {
   private browse: HTMLElement
   private draw: HTMLElement
   private showLayer: HTMLElement
+  private pickColor: ReturnType<typeof mapColorDialog>
   private configs: MapInfo[] = []
   private overlay?: Overlay
   private reader?: Reader<Overlay>
@@ -64,6 +81,8 @@ export class MapsView {
   private sending = false
   private networkError?: string
   private drawing = false
+  private drawColor?: string
+  private drawingLayer?: DrawLayer
   private tool?: Shape['kind']
   private vertices = 0
   private shown = true
@@ -90,6 +109,7 @@ export class MapsView {
     this.browse = select(root, '#map-browse')
     this.draw = select(root, '#map-draw')
     this.showLayer = select(root, '#layer-toggle')
+    this.pickColor = mapColorDialog(root, () => this.player().color)
     const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
     this.map = L.map(this.mapElement, {
       crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0.25, zoomDelta: 0.5,
@@ -102,6 +122,7 @@ export class MapsView {
     this.map.on('pm:create', ({ layer }) => this.created(layer as DrawLayer))
     this.map.on('pm:drawstart', ({ shape, workingLayer }) => {
       this.vertices = 0
+      if (workingLayer instanceof L.Marker || workingLayer instanceof L.Polyline) this.drawingLayer = workingLayer
       if (shape === 'Line' || shape === 'Polygon') workingLayer.on('pm:vertexadded', () => { this.vertices++ })
     })
     for (const eventName of ['touchstart', 'touchend', 'touchcancel']) {
@@ -273,7 +294,7 @@ export class MapsView {
     if (draw) {
       this.clearSelection()
       if (!this.shown) this.visibility(true)
-    }
+    } else this.drawColor = undefined
     this.drawing = draw
     this.renderTools()
   }
@@ -284,7 +305,7 @@ export class MapsView {
     this.clearSelection()
     this.alerts.replaceChildren()
     this.tool = kind
-    const { color } = this.player()
+    const color = this.drawColor ?? this.player().color
     this.map.doubleClickZoom.disable()
     this.map.pm.enableDraw(geomanShapes[kind], {
       continueDrawing: false, tooltips: false, snappable: false, cursorMarker: false,
@@ -299,6 +320,7 @@ export class MapsView {
     this.map.pm.disableDraw()
     this.map.doubleClickZoom.enable()
     this.tool = undefined
+    this.drawingLayer = undefined
     this.vertices = 0
   }
 
@@ -314,6 +336,14 @@ export class MapsView {
       toggle(control, kind === this.tool)
       return control
     }))
+    const color = colorButton('Kolor rysowania', this.drawColor ?? this.player().color, () => {
+      this.pickColor({ choice: this.drawColor === undefined ? 'profile' : 'custom', color: this.drawColor ?? this.player().color }, (paint) => {
+        this.drawColor = paint.choice === 'custom' ? paint.color : undefined
+        this.refreshDrawColor()
+      })
+    })
+    color.id = 'map-draw-color'
+    this.tools.append(color)
     const kind = this.tool
     if (!kind) {
       this.actions.replaceChildren()
@@ -347,6 +377,8 @@ export class MapsView {
 
   private created(layer: DrawLayer) {
     const kind = this.tool
+    const custom = this.drawColor
+    this.drawColor = undefined
     layer.remove()
     this.cancelDraw()
     this.renderTools()
@@ -357,7 +389,8 @@ export class MapsView {
     const { name, color } = this.player()
     this.enqueue({
       id, mapId: this.info.id, operationId: uuid(), action: 'create', author: name,
-      feature: { ...shape, color, label: '', notePath: null },
+      colorChoice: custom === undefined ? 'profile' : 'custom',
+      feature: { ...shape, color: custom ?? color, label: '', notePath: null },
     })
   }
 
@@ -373,11 +406,20 @@ export class MapsView {
   }
 
   private featureColor(feature: Feature) {
-    const actor = feature.editedBy ?? feature.createdBy
+    const actor = colorOwner(feature)
     return actor ? this.resolvePlayer(actor).color : feature.color
   }
 
-  refreshColors() { this.paint() }
+  private refreshDrawColor() {
+    const color = this.drawColor ?? this.player().color
+    this.tools.querySelector<HTMLElement>('#map-draw-color')?.style.setProperty('--actor-color', color)
+    previewLayerColor(this.drawingLayer, color)
+  }
+
+  refreshColors() {
+    if (this.drawing) this.refreshDrawColor()
+    this.paint()
+  }
 
   private makeLayer(feature: Feature, color: string): DrawLayer {
     const style: L.PathOptions = { color, weight: 3, fillOpacity: 0.2 }
@@ -403,9 +445,13 @@ export class MapsView {
         items.set(operation.id, {
           ...operation.feature, id: operation.id, version: 0, author: operation.author,
           createdAt: '', updatedAt: '', createdBy: this.player(),
+          ...nextMapColor(operation.colorChoice, operation.feature.color, current, this.player()),
         })
       } else if (operation.action === 'update' && current?.version === operation.baseVersion) {
-        items.set(operation.id, { ...current, ...operation.feature, editedBy: this.player() })
+        items.set(operation.id, {
+          ...current, ...operation.feature, editedBy: this.player(),
+          ...nextMapColor(operation.colorChoice, operation.feature.color, current, this.player()),
+        })
       }
     }
     for (const [id, record] of this.records) {
@@ -486,7 +532,9 @@ export class MapsView {
   private beginEdit({ item, layer }: { item: Feature; layer: DrawLayer }) {
     this.cancelDraw()
     this.drawing = false
+    this.drawColor = undefined
     this.renderTools()
+    this.resize()
     const form = element('form', 'feature-edit')
     const label = element('input')
     label.maxLength = 150
@@ -513,6 +561,13 @@ export class MapsView {
       layer.pm.enable({ snappable: false, allowSelfIntersection: false })
     }
     const actions = element('div', 'row wrap')
+    let paint: ColorSelection = { choice: 'keep', color: this.featureColor(item) }
+    const changeColor = colorButton('Zmień kolor', paint.color, () => this.pickColor(paint, (selected) => {
+      paint = selected
+      previewLayerColor(layer, paint.color)
+      changeColor.style.setProperty('--actor-color', paint.color)
+    }))
+    fields.insertBefore(changeColor, fields.lastElementChild)
     const save = element('button', 'accent', 'Zapisz zaznaczenie')
     save.type = 'submit'
     actions.append(save, button('Anuluj', () => {
@@ -546,7 +601,8 @@ export class MapsView {
       this.cancelEdit()
       this.enqueue({
         mapId: this.info.id, id: item.id, operationId: uuid(), action: 'update', baseVersion: item.version,
-        feature: { ...shape, color: this.player().color, label: label.value.trim(), notePath: note.value || null },
+        colorChoice: paint.choice,
+        feature: { ...shape, color: paint.color, label: label.value.trim(), notePath: note.value || null },
       })
     }
     this.details.replaceChildren(form)

@@ -219,6 +219,9 @@ dialog .form-error:empty { display: none }
 .profile-preview strong { overflow-wrap: anywhere }
 .profile-dot, .player-badge::before { display: inline-block; flex: 0 0 auto; width: .8rem; height: .8rem; border: 1px solid #ffffff6b; border-radius: 50%; background: var(--actor-color, var(--green)) }
 .profile-sample-line { flex: 1 0 1.4rem; height: .25rem; border-radius: 1rem; background: var(--actor-color) }
+.color-trigger { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap }
+.feature-fields .color-trigger { align-self: end; justify-content: center; padding-inline: .45rem }
+#map-profile-color[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }
 .player-badge { display: inline-flex; align-items: center; gap: .35rem; font-weight: 650; color: var(--ink); overflow-wrap: anywhere }
 .player-badge::before { content: ''; width: .65rem; height: .65rem }
 .history-dialog { width: min(40rem, calc(100% - 1.4rem)) }

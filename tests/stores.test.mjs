@@ -189,6 +189,46 @@ test('browser profiles persist and note and map history track the actual player 
   assert.deepEqual((await store.mutate('katedra', 'create', id, operation, first)).history, amended.history)
 })
 
+test('map colors follow profiles by default and explicit colors survive unrelated edits', async (t) => {
+  const { players, maps } = await vault(t)
+  const store = await mapsStore(players, maps, config, notesStore(players).get)
+  const author = { id: randomUUID(), name: 'Irena', color: '#5fdbe3' }
+  const editor = { id: randomUUID(), name: 'Marek', color: '#f16381' }
+  const id = randomUUID()
+  const created = await store.mutate('katedra', 'create', id, {
+    operationId: randomUUID(), colorChoice: 'profile', feature,
+  }, author)
+  assert.equal(created.features[0].color, author.color)
+  assert.deepEqual(created.features[0].colorBy, author)
+
+  const renamed = await store.mutate('katedra', 'update', id, {
+    operationId: randomUUID(), baseVersion: 1, colorChoice: 'keep', feature: { ...feature, label: 'Brama' },
+  }, editor)
+  assert.equal(renamed.features[0].color, author.color)
+  assert.deepEqual(renamed.features[0].colorBy, author)
+  assert.deepEqual(renamed.features[0].editedBy, editor)
+  assert.deepEqual(renamed.history[0].changes, ['Podpis'])
+
+  const custom = { ...feature, label: 'Brama', color: '#c998f0' }
+  const recolored = await store.mutate('katedra', 'update', id, {
+    operationId: randomUUID(), baseVersion: 2, colorChoice: 'custom', feature: custom,
+  }, editor)
+  assert.equal(recolored.features[0].color, custom.color)
+  assert.equal(recolored.features[0].colorBy, null)
+  assert.deepEqual(recolored.history[0].actor, editor)
+  assert.deepEqual(recolored.history[0].changes, ['Kolor'])
+  const legacyEdit = await store.mutate('katedra', 'update', id, {
+    operationId: randomUUID(), baseVersion: 3, feature: { ...feature, label: 'Wejście' },
+  }, author)
+  assert.equal(legacyEdit.features[0].color, custom.color)
+  assert.equal(legacyEdit.features[0].colorBy, null)
+  const reset = await store.mutate('katedra', 'update', id, {
+    operationId: randomUUID(), baseVersion: 4, colorChoice: 'profile', feature,
+  }, editor)
+  assert.deepEqual(reset.features[0].colorBy, editor)
+  assert.equal(reset.features[0].color, editor.color)
+})
+
 test('map features serialize, version independently and survive restart and request retries', async (t) => {
   const { players, maps } = await vault(t)
   const notes = notesStore(players)

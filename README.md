@@ -25,7 +25,7 @@ Każdy, kto może połączyć się z portem Atlasu, może edytować publiczne da
 
 W profilu przy nicku wybierzesz kolor z palety lub ustawisz własny. Atlas zapamiętuje profil po identyfikatorze zapisanym w przeglądarce dla tego adresu. Osobny profil przeglądarki, wyczyszczenie danych lub zmiana adresu będą wymagały ponownego ustawienia profilu.
 
-Mapy używają koloru ostatniego autora zmiany i pokazują autora oraz ostatniego edytora w szczegółach zaznaczenia. **Historia mapy** pokazuje zmiany zaznaczeń, a **Historia** w notatce pokazuje dodane i usunięte wiersze. Atlas zapisuje ostatnie 40 zmian na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
+Nowe zaznaczenie domyślnie używa koloru twojego profilu. Przyciskiem **Kolor rysowania** możesz wybrać inny kolor dla następnego zaznaczenia. W edycji użyj **Zmień kolor**. Zmiana opisu lub kształtu zachowuje kolor obiektu. Szczegóły zaznaczenia, **Historia mapy** i **Historia** w notatce oznaczają autorów zmian kolorami ich profili. Atlas zapisuje ostatnie 40 zmian na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
 
 ## Źródła map i notatki w Obsidianie
 

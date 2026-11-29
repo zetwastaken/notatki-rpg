@@ -59,6 +59,19 @@
             <span id="map-status" class="status" role="status"></span>
           </div>
         </div>
+        <dialog id="map-color-dialog" aria-labelledby="map-color-title">
+          <form>
+            <h2 id="map-color-title">Kolor zaznaczenia</h2>
+            <div id="map-swatches" class="profile-swatches"></div>
+            <label class="custom-color">Własny kolor<input type="color" id="map-custom-color"></label>
+            <div id="map-color-preview" class="profile-preview" aria-label="Podgląd koloru">
+              <span class="profile-dot" aria-hidden="true"></span><strong>Podgląd</strong>
+              <span class="profile-sample-line" aria-hidden="true"></span>
+            </div>
+            <button id="map-profile-color" type="button" aria-pressed="false">Kolor mojego profilu</button>
+            <div class="row wrap"><button type="submit" class="accent">Zastosuj kolor</button><button type="button" id="map-color-cancel">Anuluj</button></div>
+          </form>
+        </dialog>
       </section>
       <section id="notes" class="workspace" aria-label="Notatki" hidden>
         <aside class="sidebar" id="notes-panel">
