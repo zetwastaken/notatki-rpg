@@ -1,5 +1,6 @@
 import { element, errorMessage, readStorage, request, select } from './common'
 import { initialColor, setupPalette } from './colors'
+import { compactWorkspaceQuery } from './sidebar'
 import type { Player } from './types'
 
 export function profileDialog(
@@ -75,6 +76,7 @@ export function profileDialog(
     submit.textContent = player ? (available ? 'Zapisz kolor' : 'Zapisz profil') : 'Wejdź'
     submit.disabled = selecting
     cancel.hidden = !player
+    cancel.autofocus = Boolean(player) && matchMedia(compactWorkspaceQuery).matches
     problem.textContent = ''
     updatePreviewName()
     dialog.showModal()

@@ -841,6 +841,58 @@ test('map drawing and note saving can use the documented keyboard shortcuts', as
   await expect(page.locator('#note-status')).toHaveText('Zapisano')
 })
 
+test('mobile navigation and editing controls fit a 320-pixel screen and a short keyboard viewport', async ({ page }, info) => {
+  test.skip(!['iphone', 'android'].includes(info.project.name), 'Uses a phone viewport.')
+  await page.setViewportSize({ width: 320, height: 680 })
+  await enter(page, 'Mobilny')
+  const navigation = page.locator('.masthead')
+  const mapFooter = page.locator('.map-footer')
+  const add = mapFooter.getByRole('button', { name: /Dodaj/u })
+  await expect(add).toBeInViewport()
+  expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  const mapBounds = (await mapFooter.boundingBox())!
+  expect((await navigation.boundingBox())!.y).toBeGreaterThanOrEqual(mapBounds.y + mapBounds.height - 1)
+  await add.tap()
+  const tools = page.locator('#draw-tools')
+  await expect(tools.getByRole('button', { name: 'Pinezka' })).toBeInViewport()
+  expect((await tools.boundingBox())!.y).toBeLessThan(mapBounds.y)
+  await add.tap()
+  await choose(page, 'Dziennik wyprawy')
+  const catalogButton = page.getByRole('button', { name: 'Katalog notatek' })
+  await expect(catalogButton).toHaveText('Katalog')
+  await expect(catalogButton).toBeInViewport()
+  expect((await catalogButton.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  await page.locator('#note-edit').tap()
+  await expect(page.locator('.cm-content')).toBeFocused()
+  const toolbar = page.locator('#markdown-tools')
+  await expect(toolbar.getByRole('button', { name: 'Ponów' })).toBeInViewport()
+  expect(await toolbar.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Object.defineProperty(viewport, 'height', { value: 265, configurable: true })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expect(navigation).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Gotowe', exact: true })).toBeInViewport()
+  const toolsBounds = (await toolbar.boundingBox())!
+  expect(toolsBounds.y + toolsBounds.height).toBeLessThanOrEqual(266)
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!
+    Reflect.deleteProperty(viewport, 'height')
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expect(navigation).toBeVisible()
+  await navigation.getByRole('button', { name: 'Profil gracza' }).tap()
+  const profile = page.getByRole('dialog', { name: 'Notatki RPG' })
+  await expect(profile.locator('#nick-cancel')).toBeFocused()
+  await profile.getByRole('button', { name: 'Skróty klawiaturowe' }).tap()
+  const shortcuts = page.getByRole('dialog', { name: 'Skróty klawiaturowe' })
+  await shortcuts.getByRole('button', { name: 'Zamknij' }).tap()
+  await expect(profile).toBeVisible()
+})
+
 test('mobile catalogs dismiss on an outside tap and return focus', async ({ page }, info) => {
   test.skip(info.project.name !== 'iphone', 'Uses the narrow touch layout.')
   await enter(page, 'Irena')
@@ -848,9 +900,12 @@ test('mobile catalogs dismiss on an outside tap and return focus', async ({ page
   await show.tap()
   await expect(page.locator('#maps-hide')).toBeFocused()
   const scrim = page.locator('#maps .sidebar-scrim')
-  const { width } = (await scrim.boundingBox())!
-  await scrim.tap({ position: { x: width - 10, y: 80 } })
-  await expect(page.locator('#maps-panel')).toBeHidden()
+  const panel = page.locator('#maps-panel')
+  const { y, width } = (await scrim.boundingBox())!
+  const panelTop = (await panel.boundingBox())!.y
+  expect(panelTop - y).toBeGreaterThanOrEqual(44)
+  await scrim.tap({ position: { x: width / 2, y: (panelTop - y) / 2 } })
+  await expect(panel).toBeHidden()
   await expect(show).toBeFocused()
   await page.getByRole('button', { name: 'Notatki', exact: true }).tap()
   await page.locator('#notes-show').tap()

@@ -98,19 +98,33 @@
       "editor" minmax(0, 1fr)
       "actions" auto / minmax(0, 1fr);
   }
+  .editor-modes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 10rem));
+    gap: .3rem;
+    padding: .25rem .65rem;
+  }
+  #note-write .editor-modes button { border-radius: var(--radius); padding: .35rem .45rem }
   .markdown-tools {
     border-block-start: 1px solid var(--line);
     border-block-end: 0;
-    padding: .15rem .4rem;
+    padding: .25rem .5rem;
   }
-  #markdown-tools { justify-content: center; gap: .08rem }
-  #note-write .markdown-tools button { padding-inline: .35rem }
+  #markdown-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) repeat(2, 44px);
+    gap: .25rem;
+    max-width: 32rem;
+    margin-inline: auto;
+  }
+  #note-write .markdown-tools button { padding-inline: .25rem }
+  #note-write .markdown-tools .note-history-tool { border-inline-start-color: var(--line) }
   .note-tool-menu {
     top: auto;
     bottom: calc(100% + .27rem);
     inset-inline: .4rem;
     width: auto;
-    max-height: max(4rem, min(20rem, calc(var(--visible-height, 100dvh) - 10rem)));
+    max-height: max(4rem, min(20rem, calc(var(--visible-height, 100dvh) - 8.5rem)));
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   #note-write .note-tool-menu button {
@@ -119,11 +133,11 @@
     min-height: 54px;
     gap: .22rem;
     text-align: center;
-    font-size: .79rem;
+    font-size: .84rem;
   }
   #note-write .note-tool-menu .note-tool-icon { flex: none }
 }
-@media (max-width: 345px) {
+@media (max-width: 390px) {
   #markdown-tools button:not(.note-history-tool) .note-tool-icon { display: none }
 }
 @media (min-width: 595px) and (max-width: 700px) and (orientation: landscape),
