@@ -183,6 +183,34 @@ test('live Markdown editing preserves selections and helps link to notes and hea
   await expect(page.locator('#taras')).toHaveText('Taras')
 })
 
+test('PDF export can retry and download from the note catalog', async ({ page }, info) => {
+  await enter(page, 'Irena')
+  await catalog(page)
+  let attempts = 0
+  await page.route('**/api/export/pdf', async (route) => {
+    if (++attempts === 1) return route.fulfill({ status: 500, json: { error: 'Błąd próbny eksportu.' } })
+    if (process.env.ATLAS_E2E_PDF === 'real') return route.continue()
+    await route.fulfill({
+      contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n',
+      headers: { 'Content-Disposition': 'attachment; filename="atlas-opacus-2026-11-29.pdf"' },
+    })
+  })
+  const menu = page.locator('.catalog-actions summary')
+  await menu.click()
+  await page.getByRole('button', { name: 'Eksportuj wiedzę do PDF' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Eksport wiedzy do PDF' })
+  await expect(dialog.getByRole('status')).toHaveText('Błąd próbny eksportu.')
+  await dialog.getByRole('button', { name: 'Spróbuj ponownie' }).click()
+  const download = dialog.getByRole('link', { name: 'Pobierz PDF' })
+  await expect(download).toHaveAttribute('download', /^atlas-opacus-\d{4}-\d{2}-\d{2}\.pdf$/u)
+  const file = page.waitForEvent('download')
+  if (info.project.name === 'desktop') await download.click()
+  else await download.tap()
+  expect(await (await file).failure()).toBeNull()
+  await dialog.getByRole('button', { name: 'Zamknij' }).click()
+  await expect(dialog).toBeHidden()
+})
+
 test('note tools follow desktop selection and stay in reach on touch screens', async ({ page }, info) => {
   const touch = info.project.name !== 'desktop'
   await enter(page, 'Irena')

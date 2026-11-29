@@ -11,6 +11,7 @@ import {
 import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
 import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
 import { noteTools } from './note-tools'
+import { pdfExport } from './pdf-export'
 import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-authors'
 import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
@@ -119,6 +120,7 @@ export class NotesView {
     this.search.addEventListener('input', () => this.renderList())
     select(root, '#create-open').addEventListener('click', () => this.create('note'))
     select(root, '#create-folder-open').addEventListener('click', () => this.create('folder'))
+    pdfExport(root, () => this.hasPending())
     this.previewButton.addEventListener('click', () => {
       if (this.state) void this.save(this.state)
       this.mode(false)

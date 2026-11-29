@@ -5,6 +5,7 @@ import { checkedRoot, HttpError, missing, revision } from './files.mjs'
 import { notesStore } from './notes.mjs'
 import { mapsStore } from './maps.mjs'
 import { profilesStore } from './profiles.mjs'
+import { knowledgeExport } from './pdf-export.mjs'
 
 function unchanged(req, res, key) {
   const tag = `"${key}"`
@@ -44,6 +45,7 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
+  const exportPdf = knowledgeExport(notes, maps, profiles)
   const app = express()
   app.disable('x-powered-by')
   app.use((_req, res, next) => {
@@ -83,6 +85,19 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
   app.get('/api/notes/history', async (req, res) => json(req, res, await notes.activity(req.query.path)))
   app.get('/api/notes/authors', async (req, res) => json(req, res, await notes.authors(req.query.path)))
+  app.get('/api/export/pdf', async (req, res) => {
+    const abort = new AbortController()
+    res.once('close', () => abort.abort())
+    let origin
+    try { origin = new URL(`${req.protocol}://${req.get('host')}`).origin }
+    catch { throw new HttpError(400, 'Atlas nie rozpoznaje adresu serwera.') }
+    try {
+      const { pdf, filename } = await exportPdf(origin, abort.signal)
+      if (!abort.signal.aborted) res.set('Cache-Control', 'no-store').attachment(filename).send(pdf)
+    } catch (error) {
+      if (!abort.signal.aborted) throw error
+    }
+  })
   app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body, actor(req))))
   app.post('/api/notes/folders', async (req, res) => res.status(201).json(await notes.createFolder(req.body)))
   app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body, actor(req))))

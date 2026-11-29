@@ -88,6 +88,7 @@
               <summary><span aria-hidden="true">⋯</span><span class="sr-only">Więcej opcji katalogu</span></summary>
               <div class="action-list">
                 <button type="button" id="create-folder-open">Nowy folder</button>
+                <button type="button" id="export-pdf-open">Eksportuj wiedzę do PDF</button>
               </div>
             </details>
           </div>
@@ -132,6 +133,17 @@
             </div>
           </div>
         </div>
+        <dialog id="export-pdf" aria-labelledby="export-pdf-title">
+          <form method="dialog">
+            <h2 id="export-pdf-title">Eksport wiedzy do PDF</h2>
+            <p id="export-pdf-status" class="muted" role="status"></p>
+            <div class="row wrap">
+              <a id="export-pdf-download" class="export-download" hidden>Pobierz PDF</a>
+              <button type="button" id="export-pdf-retry" class="accent" hidden>Spróbuj ponownie</button>
+              <button type="submit">Zamknij</button>
+            </div>
+          </form>
+        </dialog>
         <dialog id="wiki-picker" aria-labelledby="wiki-title">
           <div class="row history-title"><h2 id="wiki-title">Wstaw link</h2><button type="button" data-close>Anuluj</button></div>
           <input type="search" aria-label="Szukaj notatki do podlinkowania" placeholder="Nazwa lub folder notatki" autocomplete="off" autofocus>

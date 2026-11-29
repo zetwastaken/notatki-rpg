@@ -281,6 +281,11 @@ dialog {
 }
 dialog::backdrop { background: #101511bf }
 dialog form { display: grid; gap: .75rem }
+.export-download {
+  display: inline-flex; align-items: center; min-height: 44px; padding: .4rem .85rem;
+  border: 1px solid #efcf99; border-radius: var(--radius); background: #e2bc80;
+  color: #2b1b0d; font-size: .88rem; font-weight: 650; text-decoration: none;
+}
 dialog .form-error:empty { display: none }
 .form-error { color: var(--danger) }
 .gate-mark { width: 46px; height: 46px; font-size: 2.2rem }
