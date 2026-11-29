@@ -1,0 +1,34 @@
+services:
+  atlas:
+    build: .
+    user: "${ATLAS_UID:-1000}:${ATLAS_GID:-1000}"
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PLAYER_ROOT: /data/players
+      MAP_ROOT: /data/maps
+      MAP_CONFIG: /config/maps.json
+      PLAYER_CONFIG: /config/players.json
+    volumes:
+      - type: bind
+        source: ${PLAYER_DIR:?Set PLAYER_DIR in .env}
+        target: /data/players
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${MAP_DIR:?Set MAP_DIR in .env}
+        target: /data/maps
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ATLAS_CONFIG_DIR:-./config}
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    init: true
+    restart: unless-stopped

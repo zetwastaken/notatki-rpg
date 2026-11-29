@@ -1,0 +1,499 @@
+import { basicSetup } from 'codemirror'
+import { markdown } from '@codemirror/lang-markdown'
+import { EditorView } from '@codemirror/view'
+import { EditorState, Transaction } from '@codemirror/state'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
+import {
+  ApiError, button, element, errorMessage, noteName, noteUrl, readStorage, Reader, request,
+  select, sortPolish, storedKeys, toggle, uuid, writeStorage,
+} from './common'
+import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
+import type { Note, NoteIndex } from './types'
+
+export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
+type Draft = { text: string; baseRevision: string; mergeSource?: string }
+type State = {
+  path: string
+  reader: Reader<Note>
+  server?: Note
+  draft?: Draft
+  orphan?: { key: string; draft: Draft }
+  conflict?: Note
+  timer?: number
+  busy: boolean
+  composing: boolean
+  problem?: string
+  saveProblem?: string
+  saveRejected?: boolean
+}
+
+const tabId = (() => {
+  try {
+    const value = sessionStorage.getItem('atlas.tab') ?? uuid()
+    sessionStorage.setItem('atlas.tab', value)
+    return value
+  } catch { return uuid() }
+})()
+const draftPrefix = (path: string) => `draft.${encodeURIComponent(path)}.`
+const draftKey = (path: string) => draftPrefix(path) + tabId
+const lf = (text: string) => text.replace(/\r\n?/gu, '\n')
+const tools = [
+  ['Nagłówek', '## ', ''], ['Pogrubienie', '**', '**'], ['Lista', '- ', ''],
+  ['Zadanie', '- [ ] ', ''], ['Wikilink', '[[', ']]'],
+] as const
+const highlighting = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.heading, color: '#edc17d', fontWeight: '700' },
+  { tag: [tags.link, tags.url], color: '#a8cde4' },
+  { tag: [tags.comment, tags.meta, tags.processingInstruction], color: '#acb9a9' },
+  { tag: tags.monospace, color: '#b0d1ad' },
+  { tag: tags.strong, fontWeight: '700' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+]))
+
+export class NotesView {
+  private readonly list: HTMLElement
+  private readonly panel: HTMLElement
+  private readonly search: HTMLInputElement
+  private readonly title: HTMLElement
+  private readonly message: HTMLElement
+  private readonly status: HTMLElement
+  private readonly preview: HTMLElement
+  private readonly writePane: HTMLElement
+  private readonly editorHost: HTMLElement
+  private readonly toolbar: HTMLElement
+  private readonly previewButton: HTMLButtonElement
+  private readonly editButton: HTMLButtonElement
+  private readonly saveButton: HTMLButtonElement
+  private readonly createDialog: HTMLDialogElement
+  private readonly states = new Map<string, State>()
+  private readonly embedReaders = new Map<string, Reader<Note>>()
+  private index = emptyIndex
+  private state?: State
+  private editor?: EditorView
+  private editing = false
+  private fragment = ''
+  private previewKey?: { text: string; index: NoteIndex; path: string }
+  private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string }
+
+  constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>) {
+    this.list = select(root, '#notes-list')
+    this.panel = select(root, '#notes-panel')
+    this.search = select(root, '#note-search')
+    this.title = select(root, '#note-title')
+    this.message = select(root, '#note-message')
+    this.status = select(root, '#note-status')
+    this.preview = select(root, '#note-preview')
+    this.writePane = select(root, '#note-write')
+    this.editorHost = select(root, '#note-editor')
+    this.toolbar = select(root, '#markdown-tools')
+    this.previewButton = select(root, '#note-view')
+    this.editButton = select(root, '#note-edit')
+    this.saveButton = select(root, '#note-save')
+    this.createDialog = select(root, '#create-note')
+    this.search.addEventListener('input', () => this.renderList())
+    select(root, '#notes-show').addEventListener('click', () => this.showList(true))
+    select(root, '#notes-hide').addEventListener('click', () => this.showList(false))
+    select(root, '#create-open').addEventListener('click', () => this.create())
+    this.previewButton.addEventListener('click', () => this.mode(false))
+    this.editButton.addEventListener('click', () => this.mode(true))
+    this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
+    for (const [label, before, after] of tools) {
+      const control = button(label, () => this.insert(before, after))
+      // Keep the editor selection and soft keyboard during toolbar clicks.
+      control.addEventListener('mousedown', (event) => event.preventDefault())
+      this.toolbar.append(control)
+    }
+    this.preview.addEventListener('click', (event) => {
+      const link = (event.target as Element).closest<HTMLElement>('a[data-note]')
+      if (!link?.dataset.note) return
+      event.preventDefault()
+      void this.open(link.dataset.note, link.dataset.fragment)
+    })
+    this.render()
+  }
+
+  setIndex(index: NoteIndex) {
+    if (this.index === index) return
+    this.index = index
+    this.renderList()
+    this.render()
+  }
+
+  hasPending() { return [...this.states.values()].some((state) => state.draft || state.busy) }
+
+  private showList(show: boolean) {
+    this.panel.classList.toggle('panel-open', show)
+    select(this.root, '#notes-show').setAttribute('aria-expanded', String(show))
+  }
+
+  private renderList() {
+    const filter = this.search.value.trim().normalize('NFC').toLowerCase()
+    const notes = this.index.notes.filter((path) => noteName(path).toLowerCase().includes(filter))
+    const folders = filter
+      ? this.index.directories.filter((dir) => notes.some((path) => path.startsWith(dir + '/')))
+      : this.index.directories
+    const groups = new Map<string, string[]>()
+    for (const path of notes) {
+      const parent = path.split('/').slice(0, -1).join('/')
+      const siblings = groups.get(parent) ?? []
+      siblings.push(path)
+      groups.set(parent, siblings)
+    }
+    const opened = new Set(Array.from(this.list.querySelectorAll<HTMLDetailsElement>('details[open]'), (item) => item.dataset.folder))
+    const draw = (host: HTMLElement, dir: string) => {
+      for (const path of (groups.get(dir) ?? []).sort(sortPolish)) {
+        const control = button(noteName(path), () => void this.open(path), 'note-entry')
+        if (path === this.state?.path) control.setAttribute('aria-current', 'page')
+        host.append(control)
+      }
+      for (const folder of folders.filter((path) => path.split('/').slice(0, -1).join('/') === dir).sort(sortPolish)) {
+        const details = element('details', 'folder')
+        details.dataset.folder = folder
+        details.open = Boolean(filter) || opened.has(folder) || Boolean(this.state?.path.startsWith(folder + '/'))
+        const summary = element('summary', '', folder.split('/').at(-1))
+        details.append(summary)
+        draw(details, folder)
+        host.append(details)
+      }
+    }
+    this.list.replaceChildren()
+    if (!notes.length && (filter || !folders.length)) {
+      this.list.append(element('p', 'muted', filter ? 'Brak pasujących notatek.' : 'Tu pojawią się wspólne notatki.'))
+    }
+    draw(this.list, '')
+  }
+
+  async open(path: string, fragment = '', initial?: Note) {
+    this.showList(false)
+    this.fragment = fragment
+    if (path === this.state?.path) {
+      this.mode(false)
+      return
+    }
+    if (this.state?.draft && !this.state.composing) void this.save(this.state)
+    this.editor?.destroy()
+    this.editor = undefined
+    this.editing = false
+    this.previewKey = undefined
+    this.preview.scrollTop = 0
+    select(this.root, '#merge-reference').replaceChildren()
+    let state = this.states.get(path)
+    if (!state) {
+      const draft = readStorage<Draft>(draftKey(path))
+      const orphanKey = !draft ? storedKeys(draftPrefix(path)).find((key) => key !== draftKey(path)) : undefined
+      const orphan = orphanKey ? readStorage<Draft>(orphanKey) : undefined
+      state = {
+        path, reader: new Reader(noteUrl(path)), draft, busy: false, composing: false,
+        orphan: orphan && orphanKey ? { key: orphanKey, draft: orphan } : undefined,
+      }
+      this.states.set(path, state)
+    }
+    if (initial) state.server = initial
+    this.state = state
+    this.editing = Boolean(state.draft)
+    writeStorage('last-note', path)
+    this.renderList()
+    this.render()
+    await this.poll()
+    if (state.draft && !state.conflict && !state.composing) void this.save(state)
+  }
+
+  async poll() {
+    const state = this.state
+    if (!state || state.busy) return
+    const previous = state.server?.revision
+    try {
+      const note = await state.reader.get()
+      if (state.busy || state.server?.revision !== previous) return
+      this.accept(state, note)
+    } catch (error) {
+      if (state.busy || state.server?.revision !== previous) return
+      state.problem = errorMessage(error)
+    }
+    if (this.state === state) this.render()
+  }
+
+  retry() {
+    for (const state of this.states.values()) if (state.draft && !state.timer) void this.save(state)
+  }
+
+  private accept(state: State, note: Note) {
+    if (state.composing) return
+    state.server = note
+    state.problem = undefined
+    if (state.draft && note.revision !== state.draft.baseRevision) {
+      if (state.draft.text === note.text) this.setDraft(state)
+      else state.conflict = note
+    }
+  }
+
+  private mode(editing: boolean) {
+    if (!this.state) return
+    this.editing = editing
+    this.render()
+    if (editing) this.editor?.focus()
+  }
+
+  private makeEditor(state: State, text: string) {
+    this.editor = new EditorView({
+      parent: this.editorHost,
+      state: EditorState.create({
+        doc: lf(text),
+        extensions: [
+          basicSetup, markdown(), highlighting, EditorView.lineWrapping, EditorView.theme({}, { dark: true }),
+          EditorView.contentAttributes.of({ 'aria-label': 'Treść notatki', spellcheck: 'true', autocapitalize: 'sentences' }),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged || update.transactions.some((item) => item.annotation(Transaction.remote))) return
+            const previous = state.draft?.text ?? state.server?.text ?? ''
+            const doc = update.state.doc.toString()
+            const rawYaml = splitFrontmatter(previous).prefix
+            const newYaml = splitFrontmatter(doc).prefix
+            const eol = previous.includes('\r\n') ? '\r\n' : '\n'
+            const next = rawYaml && lf(rawYaml) === newYaml
+              ? rawYaml + doc.slice(newYaml.length).replaceAll('\n', eol)
+              : doc.replaceAll('\n', eol)
+            if (state.draft || state.server) {
+              this.setDraft(state, { ...state.draft, text: next, baseRevision: state.draft?.baseRevision ?? state.server!.revision })
+              this.schedule(state)
+              this.renderStatus()
+            }
+          }),
+        ],
+      }),
+    })
+    this.editor.contentDOM.addEventListener('compositionstart', () => {
+      state.composing = true
+      window.clearTimeout(state.timer)
+      state.timer = undefined
+      this.renderStatus()
+    })
+    this.editor.contentDOM.addEventListener('compositionend', () => {
+      state.composing = false
+      if (state.server && state.draft && !state.busy) this.accept(state, state.server)
+      this.schedule(state)
+      this.render()
+    })
+  }
+
+  private insert(before: string, after: string) {
+    if (!this.editor) return
+    const { from, to } = this.editor.state.selection.main
+    const text = before + this.editor.state.sliceDoc(from, to) + after
+    this.editor.dispatch({ changes: { from, to, insert: text }, selection: { anchor: to + before.length } })
+    this.editor.focus()
+  }
+
+  private syncEditor(text: string) {
+    if (!this.editor || this.state?.composing) return
+    const old = this.editor.state.doc.toString()
+    const desired = lf(text)
+    if (old === desired) return
+    let from = 0
+    while (from < old.length && old[from] === desired[from]) from++
+    let end = 0
+    while (end < old.length - from && end < desired.length - from && old.at(-1 - end) === desired.at(-1 - end)) end++
+    this.editor.dispatch({
+      changes: { from, to: old.length - end, insert: desired.slice(from, desired.length - end) },
+      annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
+    })
+  }
+
+  private setDraft(state: State, draft?: Draft) {
+    state.draft = draft
+    if (!draft) state.conflict = undefined
+    state.saveProblem = undefined
+    state.saveRejected = false
+    writeStorage(draftKey(state.path), draft)
+  }
+
+  private schedule(state: State) {
+    window.clearTimeout(state.timer)
+    state.timer = undefined
+    if (!state.draft || state.draft.mergeSource !== undefined || state.conflict || state.composing) return
+    state.timer = window.setTimeout(() => {
+      state.timer = undefined
+      void this.save(state)
+    }, 900)
+  }
+
+  private async save(state: State, manual = false) {
+    if (!state.draft || state.busy || state.conflict || state.composing) return
+    if (!manual && (state.draft.mergeSource !== undefined || state.saveRejected)) return
+    const draft = state.draft
+    state.busy = true
+    state.saveProblem = undefined
+    if (this.state === state) this.renderStatus()
+    try {
+      const note = await request<Note>(noteUrl(state.path), 'PUT', { text: draft.text, baseRevision: draft.baseRevision })
+      state.server = note
+      state.reader.invalidate()
+      if (state.draft?.text === draft.text) this.setDraft(state)
+      else if (state.draft) {
+        this.setDraft(state, { text: state.draft.text, baseRevision: note.revision })
+        this.schedule(state)
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.data.current) {
+        this.accept(state, error.data.current as Note)
+      } else if (state.draft?.text === draft.text) {
+        state.saveProblem = errorMessage(error)
+        state.saveRejected = error instanceof ApiError && error.status < 500 && ![409, 429].includes(error.status)
+      }
+    } finally {
+      state.busy = false
+      if (this.state === state) this.render()
+    }
+  }
+
+  private renderStatus() {
+    const state = this.state
+    const problem = state?.saveProblem ?? state?.problem
+    const status = state?.conflict ? 'Konflikt' : state?.busy ? 'Zapisywanie…' : problem
+      ?? (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : '')
+    this.status.textContent = status
+    this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
+    this.saveButton.hidden = !this.editing
+    this.saveButton.disabled = !state?.draft || state.busy || state.composing || Boolean(state.conflict)
+  }
+
+  private renderConflict(state: State, remote: Note) {
+    const actions = element('div', 'row wrap')
+    const discard = button('Użyj wersji z serwera', () => {
+      if (!window.confirm('Odrzucić lokalny szkic tej notatki?')) return
+      state.server = remote
+      this.setDraft(state)
+      this.render()
+    })
+    const merge = button('Scal ręcznie', () => {
+      const local = state.draft?.text ?? ''
+      const blob = new Blob([local], { type: 'text/markdown;charset=utf-8' })
+      const download = URL.createObjectURL(blob)
+      const link = element('a')
+      link.href = download
+      link.download = noteName(state.path) + ' – szkic.md'
+      link.click()
+      window.setTimeout(() => URL.revokeObjectURL(download), 3000)
+      state.server = remote
+      this.setDraft(state, { text: local, baseRevision: remote.revision, mergeSource: remote.text })
+      state.conflict = undefined
+      this.mode(true)
+    }, 'accent')
+    actions.append(merge, discard)
+    const columns = element('div', 'conflict-columns')
+    for (const [label, text] of [['Szkic lokalny', state.draft?.text ?? ''], ['Wersja z serwera', remote.text]]) {
+      const section = element('section')
+      section.append(element('h3', '', label), element('pre', 'conflict-text', text))
+      columns.append(section)
+    }
+    this.message.replaceChildren(element('strong', '', 'Ta notatka ma nowszą wersję.'), columns, actions)
+  }
+
+  private renderMessage(state?: State) {
+    const previous = this.messageKey
+    const key = state?.conflict ? { path: state.path, revision: state.conflict.revision, text: state.draft?.text }
+      : state?.orphan && !state.draft ? { path: state.path, draftKey: state.orphan.key } : undefined
+    if (previous?.path === key?.path && previous?.revision === key?.revision
+      && previous?.text === key?.text && previous?.draftKey === key?.draftKey) return
+    this.messageKey = key
+    this.message.replaceChildren()
+    this.message.hidden = !key
+    if (state?.conflict) this.renderConflict(state, state.conflict)
+    else if (state?.orphan && !state.draft) {
+      this.message.append(element('span', '', 'Ta notatka ma szkic zapisany na tym urządzeniu.'), button('Odzyskaj szkic', () => {
+        const orphan = state.orphan!
+        this.setDraft(state, orphan.draft)
+        writeStorage(orphan.key, undefined)
+        state.orphan = undefined
+        if (state.server) this.accept(state, state.server)
+        this.mode(true)
+      }))
+    }
+  }
+
+  private render() {
+    const state = this.state
+    this.renderStatus()
+    this.title.textContent = state ? noteName(state.path) : 'Notatki graczy'
+    const ready = Boolean(state?.server || state?.draft)
+    this.editButton.disabled = !ready
+    this.previewButton.disabled = !ready
+    toggle(this.editButton, this.editing)
+    toggle(this.previewButton, !this.editing)
+    this.writePane.hidden = !this.editing || !ready
+    this.preview.hidden = this.editing && ready
+    this.renderMessage(state)
+    const reference = select(this.root, '#merge-reference')
+    const mergeSource = state?.draft?.mergeSource
+    if (mergeSource === undefined) reference.replaceChildren()
+    else if (reference.querySelector('pre')?.textContent !== mergeSource) {
+      const mergePanel = element('details', 'merge-reference')
+      mergePanel.open = true
+      mergePanel.append(element('summary', '', 'Wersja z serwera do porównania'), element('pre', 'conflict-text', mergeSource))
+      reference.replaceChildren(mergePanel)
+    }
+    const text = state?.draft?.text ?? state?.server?.text
+    if (state && text !== undefined) {
+      if (this.editing) {
+        if (!this.editor) this.makeEditor(state, text)
+        this.syncEditor(text)
+      } else {
+        const key = this.previewKey
+        if (key?.path !== state.path || key.text !== text || key.index !== this.index) {
+          const pane = notePreview({ path: state.path, text, revision: '' }, this.index, (path) => {
+            const reader = this.embedReaders.get(path) ?? new Reader<Note>(noteUrl(path))
+            this.embedReaders.set(path, reader)
+            return reader.get()
+          })
+          this.preview.replaceChildren(pane)
+          this.previewKey = { path: state.path, text, index: this.index }
+        }
+        if (this.fragment) {
+          scrollToFragment(this.preview, this.fragment)
+          this.fragment = ''
+        }
+      }
+    } else {
+      const placeholder = element('div', 'empty-note')
+      placeholder.append(
+        element('h2', '', state ? (state.problem ?? 'Wczytywanie notatki…') : 'Atlas wyprawy'),
+        element('p', 'muted', state ? '' : 'Wybierz notatkę z katalogu lub utwórz nową.'),
+      )
+      if (!state) placeholder.append(button('Otwórz katalog', () => this.showList(true), 'only-mobile'))
+      this.preview.replaceChildren(placeholder)
+      this.previewKey = undefined
+    }
+  }
+
+  private create() {
+    const form = select<HTMLFormElement>(this.createDialog, 'form')
+    const folder = select<HTMLSelectElement>(form, '[name="folder"]')
+    const template = select<HTMLSelectElement>(form, '[name="template"]')
+    const name = select<HTMLInputElement>(form, '[name="name"]')
+    const problem = select<HTMLElement>(form, '.form-error')
+    const submit = select<HTMLButtonElement>(form, 'button[type="submit"]')
+    folder.replaceChildren(new Option('Katalog graczy', ''), ...[...this.index.directories].sort(sortPolish).map((path) => new Option(path, path)))
+    template.replaceChildren(new Option('Pusta notatka', ''), ...this.index.templates.map(({ id, title }) => new Option(title, id)))
+    select(form, '[data-template]').hidden = !this.index.templates.length
+    problem.textContent = ''
+    name.value = ''
+    form.onsubmit = async (event) => {
+      event.preventDefault()
+      submit.disabled = true
+      problem.textContent = ''
+      try {
+        const note = await request<Note>('/api/notes', 'POST', {
+          name: name.value, folder: folder.value, templateId: template.value || undefined,
+        })
+        this.createDialog.close()
+        await this.open(note.path, '', note)
+        this.mode(true)
+        await this.refreshIndex()
+      } catch (error) { problem.textContent = errorMessage(error) }
+      finally { submit.disabled = false }
+    }
+    select(form, '[data-close]').onclick = () => this.createDialog.close()
+    this.createDialog.showModal()
+    name.focus()
+  }
+}

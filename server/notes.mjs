@@ -1,0 +1,181 @@
+import { readdir } from 'node:fs/promises'
+import path from 'node:path'
+import {
+  atomicWrite, HttpError, inDirectory, invalid, locate, missing, NOTE_LIMIT,
+  openFile, readLimited, relativePath, revision, serialQueue,
+} from './files.mjs'
+
+const assetTypes = new Map([
+  ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
+  ['.webp', 'image/webp'], ['.gif', 'image/gif'], ['.avif', 'image/avif'], ['.pdf', 'application/pdf'],
+])
+const extension = (name) => path.posix.extname(name).toLowerCase()
+const normalizedCase = (name) => name.normalize('NFC').toLowerCase()
+
+function noteText(bytes) {
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch {
+    throw new HttpError(422, 'Notatka nie jest zapisana jako UTF-8.')
+  }
+}
+
+const conflict = (current) => new HttpError(409, 'Ktoś zapisał nowszą wersję notatki.', { current })
+
+export function notesStore(root, config = {}) {
+  const assetDirs = (config.assetDirectories ?? []).map((name) => relativePath(name))
+  const templates = (config.templates ?? []).map(({ id, title, source }) => {
+    source = relativePath(source)
+    if (!id || typeof id !== 'string' || typeof title !== 'string'
+      || !source.includes('/') || extension(source) !== '.md') {
+      throw new Error('Szablony muszą wskazywać pliki Markdown w osobnym podkatalogu.')
+    }
+    return { id, title, source }
+  })
+  if (new Set(templates.map(({ id }) => id)).size !== templates.length) throw new Error('Powtórzone ID szablonu.')
+  const templateDirs = templates.map(({ source }) => path.posix.dirname(source))
+  if (assetDirs.some((dir) => templateDirs.some((folder) => inDirectory(dir, folder) || inDirectory(folder, dir)))) {
+    throw new Error('Katalogi szablonów i załączników muszą być rozłączne.')
+  }
+  const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
+  const write = serialQueue()
+
+  function noteName(value) {
+    const name = relativePath(value)
+    if (reserved(name) || extension(name) !== '.md') throw missing()
+    return name
+  }
+
+  async function readNote(file, name) {
+    const { bytes, mode } = await readLimited(file, NOTE_LIMIT)
+    return { mode, note: { path: name, text: noteText(bytes), revision: revision(bytes) } }
+  }
+
+  async function list() {
+    const notes = []
+    const directories = []
+    const assets = []
+    async function walk(folder, relative = '', assetMode = false) {
+      let entries
+      try {
+        entries = await readdir(folder, { withFileTypes: true })
+      } catch (error) {
+        if (error.code === 'ENOENT') return
+        throw error
+      }
+      const counts = new Map()
+      for (const entry of entries) {
+        const name = entry.name.normalize('NFC')
+        counts.set(name, (counts.get(name) ?? 0) + 1)
+      }
+      for (const entry of entries) {
+        const name = entry.name.normalize('NFC')
+        if (counts.get(name) !== 1) continue
+        let candidate
+        try {
+          candidate = relativePath(relative ? `${relative}/${name}` : name)
+        } catch {
+          continue
+        }
+        if (!assetMode && reserved(candidate)) continue
+        if (entry.isDirectory()) {
+          if (!assetMode) directories.push(candidate)
+          await walk(path.join(folder, entry.name), candidate, assetMode)
+        } else if (entry.isFile()) {
+          if (assetMode && assetTypes.has(extension(name))) assets.push(candidate)
+          if (!assetMode && extension(name) === '.md') notes.push(candidate)
+        }
+      }
+    }
+    await walk(root)
+    for (const dir of assetDirs) {
+      const directory = await locate(root, dir, 'directory').catch((error) => {
+        if (error.status !== 404) throw error
+      })
+      if (directory) await walk(directory, dir, true)
+    }
+    return {
+      notes: notes.sort(), directories: directories.sort(), assets: [...new Set(assets)].sort(),
+      templates: templates.map(({ id, title }) => ({ id, title })),
+    }
+  }
+
+  async function create(body) {
+    const { folder = '', name, templateId } = body ?? {}
+    const directory = relativePath(folder, { root: true })
+    if (reserved(directory)) throw missing()
+    if (typeof name !== 'string') throw invalid('Podaj nazwę notatki.')
+    const base = name.trim().replace(/\.md$/iu, '').trim().normalize('NFC')
+    if (!base || base.length > 120 || /[<>:"/\\|?*\x00-\x1f\x7f]/u.test(base)
+      || base.startsWith('.') || base.endsWith('.')) {
+      throw invalid('Nazwa notatki zawiera niedozwolone znaki.')
+    }
+    const filename = `${base}.md`
+    const relative = directory ? `${directory}/${filename}` : filename
+    return write(`folder:${normalizedCase(directory)}`, async () => {
+      const parent = await locate(root, directory, 'directory')
+      const collision = () => new HttpError(409, 'W tym folderze istnieje już plik o tej nazwie.')
+      const checkName = async () => {
+        if ((await readdir(parent)).some((entry) => normalizedCase(entry) === normalizedCase(filename))) throw collision()
+      }
+      await checkName()
+      let bytes = Buffer.alloc(0)
+      if (templateId !== undefined) {
+        const template = templates.find(({ id }) => templateId === id)
+        if (!template) throw invalid('Nieznany szablon.')
+        const result = await readLimited(await locate(root, template.source), NOTE_LIMIT)
+        bytes = result.bytes
+        noteText(bytes)
+      }
+      try {
+        await atomicWrite(path.join(parent, filename), bytes, { create: true, beforeCommit: checkName })
+      } catch (error) {
+        if (error.code === 'EEXIST') throw collision()
+        throw error
+      }
+      return { path: relative, text: noteText(bytes), revision: revision(bytes) }
+    })
+  }
+
+  async function loadNote(name) {
+    return (await readNote(await locate(root, name), name)).note
+  }
+
+  async function get(value) {
+    const name = noteName(value)
+    return write(`note:${normalizedCase(name)}`, () => loadNote(name))
+  }
+
+  async function update(value, body) {
+    const name = noteName(value)
+    const { text, baseRevision } = body ?? {}
+    if (typeof text !== 'string' || typeof baseRevision !== 'string' || !/^[a-f0-9]{64}$/u.test(baseRevision)) {
+      throw invalid('Zapis wymaga treści i wersji notatki.')
+    }
+    const bytes = Buffer.from(text)
+    if (bytes.length > NOTE_LIMIT) throw new HttpError(413, 'Notatka jest za duża.')
+    if (noteText(bytes) !== text) throw invalid('Tekst zawiera nieprawidłowe znaki Unicode.')
+    return write(`note:${normalizedCase(name)}`, async () => {
+      const file = await locate(root, name)
+      const { note, mode } = await readNote(file, name)
+      const nextRevision = revision(bytes)
+      // A lost response can be retried safely if the intended content is already on disk.
+      if (note.revision === nextRevision) return note
+      if (note.revision !== baseRevision) throw conflict(note)
+      await atomicWrite(file, bytes, { mode, beforeCommit: async () => {
+        const current = await loadNote(name)
+        if (current.revision !== baseRevision) throw conflict(current)
+      } })
+      return { path: name, revision: nextRevision, text }
+    })
+  }
+
+  async function asset(value) {
+    const name = relativePath(value)
+    const type = assetTypes.get(extension(name))
+    if (!type || !assetDirs.some((folder) => inDirectory(name, folder))) throw missing()
+    return { handle: await openFile(await locate(root, name)), type }
+  }
+
+  return { list, create, get, update, asset }
+}

@@ -1,0 +1,5 @@
+[
+  {"id":"katedra","title":"Katedra","source":"katedra.png","width":1024,"height":1024},
+  {"id":"plywajace-slumsy","title":"Pływające slumsy","source":"pływające_slumsy.png","width":1024,"height":1024},
+  {"id":"wiszace-slumsy","title":"Wiszące slumsy","source":"wiszące_slumsy.png","width":1024,"height":1024}
+]

@@ -1,0 +1,113 @@
+import express from 'express'
+import { readFile } from 'node:fs/promises'
+import { pipeline } from 'node:stream/promises'
+import { checkedRoot, HttpError, missing, revision } from './files.mjs'
+import { notesStore } from './notes.mjs'
+import { mapsStore } from './maps.mjs'
+
+function unchanged(req, res, key) {
+  const tag = `"${key}"`
+  res.set({ ETag: tag, 'Cache-Control': 'private, no-cache' })
+  const candidates = req.get('if-none-match')?.split(',').map((value) => value.trim().replace(/^W\//u, ''))
+  if (!candidates?.some((value) => value === '*' || value === tag)) return false
+  res.status(304).end()
+  return true
+}
+
+function json(req, res, value) {
+  const serialized = JSON.stringify(value)
+  if (!unchanged(req, res, revision(serialized))) res.type('application/json').send(serialized)
+}
+
+async function stream(req, res, handle, type, key, size) {
+  try {
+    if (unchanged(req, res, key)) return
+    res.type(type)
+    res.set('Content-Length', String(size))
+    if (req.method === 'HEAD') {
+      res.end()
+      return
+    }
+    await pipeline(handle.createReadStream({ start: 0, autoClose: false }), res)
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, dist }) {
+  const [players, mapsPath] = await Promise.all([
+    checkedRoot(playerRoot, 'PLAYER_ROOT'), checkedRoot(mapRoot, 'MAP_ROOT'),
+  ])
+  const notes = notesStore(players, playerConfig)
+  const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
+  const app = express()
+  app.disable('x-powered-by')
+  app.use((_req, res, next) => {
+    res.set('X-Content-Type-Options', 'nosniff')
+    res.set('Referrer-Policy', 'no-referrer')
+    res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    next()
+  })
+  app.use('/api', (req, _res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json')) {
+      next(new HttpError(415, 'Użyj application/json.'))
+      return
+    }
+    next()
+  }, express.json({ limit: '3200kb' }))
+
+  app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+  app.get('/api/maps', async (req, res) => json(req, res, await maps.list()))
+  app.get('/api/maps/:id/image', async (req, res) => {
+    const { handle, version, size } = await maps.image(req.params.id)
+    await stream(req, res, handle, 'image/png', version, size)
+  })
+  app.get('/api/maps/:id/overlay', async (req, res) => json(req, res, await maps.overlay(req.params.id)))
+  app.post('/api/maps/:id/features', async (req, res) => {
+    res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body))
+  })
+  app.patch('/api/maps/:id/features/:featureId', async (req, res) => {
+    res.json(await maps.mutate(req.params.id, 'update', req.params.featureId, req.body))
+  })
+  app.delete('/api/maps/:id/features/:featureId', async (req, res) => {
+    res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body))
+  })
+  app.get('/api/notes', async (req, res) => json(req, res, await notes.list()))
+  app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
+  app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body)))
+  app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body)))
+  app.get('/api/assets', async (req, res) => {
+    const { handle, type } = await notes.asset(req.query.path)
+    let stat
+    try {
+      stat = await handle.stat({ bigint: true })
+    } catch (error) {
+      await handle.close()
+      throw error
+    }
+    const tag = revision(`${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`)
+    await stream(req, res, handle, type, tag, Number(stat.size))
+  })
+  app.use('/api', () => { throw missing() })
+  if (dist) app.use(express.static(dist, { index: 'index.html', dotfiles: 'ignore' }))
+  app.use(() => { throw missing() })
+  app.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error)
+    const status = error instanceof HttpError ? error.status : ([400, 413, 415].includes(error.status) ? error.status : 500)
+    if (status === 500 && !(error instanceof HttpError)) console.error('Błąd serwera.', error.code ?? error.message)
+    const message = error instanceof HttpError ? error.message : ({
+      400: 'Nieprawidłowe żądanie.', 413: 'Żądanie jest za duże.', 415: 'Nieobsługiwany typ danych.',
+    }[status] ?? 'Serwer nie mógł wykonać operacji.')
+    res.status(status).json({ error: message, ...error.data })
+  })
+  return app
+}
+
+export async function readConfig(file, optional = false) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch (error) {
+    if (optional && error.code === 'ENOENT') return {}
+    throw error
+  }
+}

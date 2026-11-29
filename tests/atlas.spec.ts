@@ -1,0 +1,260 @@
+import { test, expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+
+async function enter(page: Page, nick: string) {
+  await page.goto('/')
+  await page.getByLabel('Twój nick').fill(nick)
+  await page.getByRole('button', { name: 'Wejdź' }).click()
+  await expect(page.locator('#map-title')).toHaveText('Katedra')
+  await expect(page.locator('.map-source')).toBeVisible()
+}
+
+async function catalog(page: Page) {
+  await page.getByRole('button', { name: 'Notatki', exact: true }).click()
+  const button = page.locator('#notes-show')
+  if (await button.isVisible() && !(await page.locator('#notes-panel').isVisible())) await button.click()
+}
+
+async function choose(page: Page, name: string) {
+  await catalog(page)
+  await page.locator('#notes-list').getByRole('button', { name, exact: true }).click()
+  await expect(page.locator('#note-title')).toHaveText(name)
+}
+
+async function create(page: Page, name: string) {
+  await catalog(page)
+  await page.getByRole('button', { name: /Nowa notatka/ }).click()
+  await page.getByLabel('Nazwa', { exact: true }).fill(name)
+  await page.getByRole('button', { name: 'Utwórz' }).click()
+  await expect(page.locator('#note-title')).toHaveText(name)
+  await expect(page.locator('.cm-content')).toBeVisible()
+}
+
+async function replaceText(page: Page, text: string) {
+  const editor = page.locator('.cm-content')
+  await editor.click()
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText(text)
+  await expect(editor).toContainText(text.split('\n').at(-1)!)
+}
+
+async function mapTap(page: Page, x: number, y: number) {
+  const bounds = await page.locator('.map-source').boundingBox()
+  if (!bounds) throw new Error('Map image missing')
+  const position = { x: bounds.x + x * bounds.width, y: bounds.y + y * bounds.height }
+  if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(position.x, position.y)
+  else await page.mouse.click(position.x, position.y)
+}
+
+test('Markdown preview and editor work in portrait and landscape across two sessions', async ({ page, browser, baseURL }, info) => {
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    await choose(page, 'Dziennik wyprawy')
+    const preview = page.locator('#note-preview')
+    await expect(preview.locator('mark')).toHaveText('Zanotuj drogę powrotną')
+    await expect(preview.getByText('Notatka tylko w źródle')).toHaveCount(0)
+    await expect(preview.getByText('[[To jest kod]]')).toBeVisible()
+    await expect(preview.locator('.callout-title')).toHaveText('Odprawa')
+    await expect(preview.locator('.task input').first()).toBeChecked()
+    await expect(preview.locator('img')).toHaveAttribute('width', '160')
+    await expect(preview.locator('.embedded-note')).toContainText('Dolna brama.')
+    await preview.getByRole('link', { name: 'wejście do Katedry' }).click()
+    await expect(page.locator('#note-title')).toHaveText('Katedra')
+    const name = 'Raport ' + info.project.name + ' ' + randomUUID().slice(0, 6)
+    await create(page, name)
+    const viewport = page.viewportSize()!
+    if (viewport.width < viewport.height) await page.setViewportSize({ width: viewport.height, height: viewport.width })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await replaceText(page, '# Łączność\n\nZażółć gęślą jaźń.')
+    await expect(page.locator('#note-status')).toHaveText('Zapisano')
+    await choose(second, name)
+    await expect(second.locator('#note-preview')).toContainText('Zażółć gęślą jaźń.')
+    await page.getByRole('button', { name: 'Podgląd', exact: true }).click()
+    await expect(preview.getByRole('heading', { name: 'Łączność' })).toBeVisible()
+    if (viewport.width < viewport.height) await page.setViewportSize(viewport)
+    await page.getByRole('button', { name: 'Edycja', exact: true }).click()
+    await expect(page.locator('.cm-content')).toContainText('Zażółć gęślą jaźń.')
+  } finally { await other.close() }
+})
+
+test('touch tools create, finish, undo, edit and remove map shapes across sessions', async ({ page, browser, baseURL }, info) => {
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    const mapOverlay = '/api/maps/katedra/overlay'
+    const read = async () => {
+      const response = await page.request.get(mapOverlay)
+      expect(response.status()).toBe(200)
+      return response.json()
+    }
+    const original = await read()
+    await page.locator('#map-draw').click()
+    const draw = page.locator('#draw-tools')
+    await draw.getByRole('button', { name: 'Trasa' }).click()
+    await mapTap(page, 0.32, 0.34)
+    await mapTap(page, 0.54, 0.45)
+    await mapTap(page, 0.72, 0.51)
+    await page.getByRole('button', { name: 'Cofnij punkt' }).click()
+    await page.getByRole('button', { name: 'Zakończ' }).click()
+    await expect.poll(async () => (await read()).revision).toBe(original.revision + 1)
+    const route = (await read()).features.at(-1)
+    expect(route.kind).toBe('route')
+    expect(route.coordinates).toHaveLength(2)
+    await draw.getByRole('button', { name: 'Obszar' }).click()
+    await mapTap(page, 0.18, 0.3)
+    await page.getByRole('button', { name: 'Anuluj', exact: true }).click()
+    expect((await read()).revision).toBe(original.revision + 1)
+    await draw.getByRole('button', { name: 'Obszar' }).click()
+    await mapTap(page, 0.25, 0.21)
+    await mapTap(page, 0.40, 0.22)
+    await mapTap(page, 0.42, 0.31)
+    await page.getByRole('button', { name: 'Zakończ' }).click()
+    await expect.poll(async () => (await read()).revision).toBe(original.revision + 2)
+    await draw.getByRole('button', { name: 'Prostokąt' }).click()
+    await mapTap(page, 0.59, 0.13)
+    await mapTap(page, 0.79, 0.25)
+    await expect.poll(async () => (await read()).revision).toBe(original.revision + 3)
+    expect((await read()).features.at(-1).kind).toBe('rectangle')
+    await draw.getByRole('button', { name: 'Pinezka' }).click()
+    await mapTap(page, 0.66, 0.61)
+    await expect.poll(async () => (await read()).revision).toBe(original.revision + 4)
+    const createdPin = (await read()).features.at(-1)
+    const pinId = createdPin.id
+    const pin = `.atlas-pin[data-feature-id="${pinId}"]`
+    await expect(second.locator(pin)).toBeVisible()
+    await page.locator(pin).click()
+    await page.getByRole('button', { name: 'Edytuj', exact: true }).click()
+    if (info.project.name === 'desktop') {
+      const box = (await page.locator(pin).boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x - 46, y + 25, { steps: 8 })
+      await page.mouse.up()
+    }
+    const label = 'Wieża ' + info.project.name
+    await page.getByLabel('Podpis').fill(label)
+    await page.getByRole('combobox', { name: 'Notatka', exact: true }).selectOption('Dziennik wyprawy.md')
+    await page.getByRole('button', { name: 'Zapisz zaznaczenie' }).click()
+    await expect(second.locator(pin)).toHaveAttribute('title', label)
+    if (info.project.name === 'desktop') {
+      const updated = (await read()).features.find(({ id }: { id: string }) => id === pinId)
+      expect(updated.coordinates).not.toEqual(createdPin.coordinates)
+    }
+    await second.locator(pin).click()
+    await second.getByRole('button', { name: 'Otwórz notatkę' }).click()
+    await expect(second.locator('#note-title')).toHaveText('Dziennik wyprawy')
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: 'Usuń', exact: true }).click()
+    await expect.poll(async () => (await read()).features.some(({ id }: { id: string }) => id === pinId)).toBe(false)
+  } finally { await other.close() }
+})
+
+test('draft and idempotent map operation recover after a lost connection', async ({ page, browser, baseURL }, info) => {
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    const name = 'Szkic ' + info.project.name + ' ' + randomUUID().slice(0, 6)
+    await create(page, name)
+    await page.route('**/api/notes/file?*', (route) => route.request().method() === 'PUT' ? route.abort() : route.continue())
+    await replaceText(page, 'Szkic po utracie połączenia.')
+    await expect(page.locator('#note-status')).toHaveText('Brak połączenia z serwerem.')
+    await choose(second, name)
+    await expect(second.locator('#note-preview')).toContainText('Ta notatka jest pusta.')
+    // Load the page again while the write still fails. The draft comes from browser storage.
+    await page.reload()
+    await expect(page.locator('.cm-content')).toContainText('Szkic po utracie połączenia.')
+    await page.unroute('**/api/notes/file?*')
+    await expect(second.locator('#note-preview')).toContainText('Szkic po utracie połączenia.')
+
+    await page.getByRole('button', { name: 'Mapy', exact: true }).click()
+    await expect(page.locator('#map-title')).toHaveText('Katedra')
+    const number = (await (await page.request.get('/api/maps/katedra/overlay')).json()).features.length
+    let fail = true
+    await page.route('**/api/maps/katedra/features', async (route) => {
+      if (fail) {
+        const committed = await route.fetch()
+        expect(committed.ok()).toBeTruthy()
+        await route.abort()
+      } else await route.continue()
+    })
+    await page.locator('#map-draw').click()
+    await page.locator('#draw-tools').getByRole('button', { name: 'Pinezka' }).click()
+    await mapTap(page, 0.54, 0.64)
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('atlas.operation.')).length)).toBe(1)
+    fail = false
+    await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('atlas.operation.')).length)).toBe(0)
+    const saved = await (await page.request.get('/api/maps/katedra/overlay')).json()
+    expect(saved.features).toHaveLength(number + 1)
+    const pin = saved.features.at(-1)
+    await page.request.delete('/api/maps/katedra/features/' + pin.id, {
+      data: { operationId: randomUUID(), baseVersion: pin.version },
+    })
+  } finally { await other.close() }
+})
+
+test('note conflicts preserve both versions and only write the merged draft explicitly', async ({ page, browser, baseURL }, info) => {
+  test.skip(info.project.name !== 'desktop', 'The protocol is covered once across independent browser sessions.')
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    const name = 'Konflikt ' + randomUUID().slice(0, 6)
+    await create(page, name)
+    await page.route('**/api/notes/file?*', (route) => route.request().method() === 'PUT' ? route.abort() : route.continue())
+    await replaceText(page, 'Wersja Ireny')
+    await expect(page.locator('#note-status')).toHaveText('Brak połączenia z serwerem.')
+    await choose(second, name)
+    await second.getByRole('button', { name: 'Edycja', exact: true }).click()
+    await replaceText(second, 'Wersja Marka')
+    await expect(second.locator('#note-status')).toHaveText('Zapisano')
+    await page.unroute('**/api/notes/file?*')
+    await expect(page.locator('#note-status')).toHaveText('Konflikt')
+    await expect(page.locator('#note-message')).toContainText('Wersja Ireny')
+    await expect(page.locator('#note-message')).toContainText('Wersja Marka')
+    await page.getByRole('button', { name: 'Scal ręcznie' }).click()
+    await expect(page.locator('#merge-reference')).toContainText('Wersja Marka')
+    await replaceText(page, 'Wersja Ireny i Marka')
+    await expect(page.locator('#note-status')).toHaveText('Niezapisane')
+    await page.getByRole('button', { name: 'Zapisz', exact: true }).click()
+    await expect(second.locator('.cm-content')).toContainText('Wersja Ireny i Marka')
+  } finally { await other.close() }
+})
+
+test('a pinch zooms the map without adding a vertex in drawing mode', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'android', 'Uses Chromium touch input through CDP.')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await enter(page, 'Olek')
+  const map = page.locator('.map-source')
+  const client = await context.newCDPSession(page)
+  const overlay = async () => (await page.request.get('/api/maps/katedra/overlay')).json()
+
+  async function pinch() {
+    const canvas = (await page.locator('#map-canvas').boundingBox())!
+    const x = canvas.x + canvas.width / 2
+    const y = canvas.y + canvas.height / 2
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 38, y, id: 1 }, { x: x + 38, y, id: 2 }] })
+    for (const delta of [53, 70, 87]) {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - delta, y, id: 1 }, { x: x + delta, y, id: 2 }] })
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
+  const before = (await map.boundingBox())!.width
+  const revision = (await overlay()).revision
+  await pinch()
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(before * 1.25)
+  await page.locator('#map-draw').click()
+  await page.locator('#draw-tools').getByRole('button', { name: 'Pinezka' }).click()
+  await page.getByRole('button', { name: 'Dopasuj mapę' }).click()
+  const drawWidth = (await map.boundingBox())!.width
+  await pinch()
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(drawWidth * 1.25)
+  await expect(page.locator('#draw-actions')).toContainText('wstawić pinezkę')
+  expect((await overlay()).revision).toBe(revision)
+})

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#171b18">
+  <title>Atlas Opacus</title>
+</head>
+<body>
+  <div id="app">
+    <header class="masthead">
+      <a href="/" class="brand" aria-label="Atlas Opacus — początek">
+        <span class="brand-mark" aria-hidden="true">✧</span>
+        <span>Atlas <strong>Opacus</strong></span>
+      </a>
+      <nav class="primary-nav" aria-label="Główna nawigacja">
+        <button type="button" id="tab-maps" aria-controls="maps">Mapy</button>
+        <button type="button" id="tab-notes" aria-controls="notes">Notatki</button>
+      </nav>
+      <button type="button" id="nick-show" class="nick" aria-label="Zmień nick"><span aria-hidden="true">●</span><span id="nick-name"></span></button>
+    </header>
+    <div class="app-warning" id="app-warning" role="alert" hidden></div>
+    <main id="workspace" hidden>
+      <section id="maps" class="workspace" aria-label="Mapy">
+        <aside class="sidebar" id="maps-panel">
+          <div class="sidebar-heading"><h2>Mapy Platformy</h2><button id="maps-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
+          <div id="map-list" class="catalog"><p class="muted">Wczytywanie map…</p></div>
+          <div class="sidebar-footer">
+            <span class="layer-symbol" aria-hidden="true">◇</span>
+            <div><strong>Warstwa graczy</strong><div class="muted">Wspólna dla całej drużyny</div></div>
+          </div>
+        </aside>
+        <div class="work-area map-area">
+          <div class="work-heading">
+            <button type="button" id="maps-show" class="only-mobile quiet" aria-controls="maps-panel" aria-expanded="false">Mapy Platformy</button>
+            <h1 id="map-title">Platforma</h1>
+            <div class="segmented" aria-label="Tryb mapy">
+              <button type="button" id="map-browse" aria-pressed="true">Przeglądaj</button>
+              <button type="button" id="map-draw" aria-pressed="false">Rysuj</button>
+            </div>
+          </div>
+          <div id="draw-tools" class="draw-tools" aria-label="Narzędzia rysowania" hidden></div>
+          <div id="draw-actions" class="draw-actions" hidden></div>
+          <div id="image-warning" class="image-warning" role="status" hidden></div>
+          <div class="map-stage">
+            <div id="map-canvas" aria-label="Interaktywna mapa"></div>
+            <div class="zoom-tools" aria-label="Widok mapy">
+              <button type="button" id="zoom-in" aria-label="Powiększ">+</button>
+              <button type="button" id="zoom-out" aria-label="Pomniejsz">−</button>
+              <button type="button" id="zoom-fit" aria-label="Dopasuj mapę" title="Dopasuj mapę">⊡</button>
+            </div>
+            <div id="map-alerts" role="status"></div>
+            <div id="map-conflicts" class="map-conflicts" hidden></div>
+            <div id="feature-panel" class="feature-panel" hidden></div>
+          </div>
+          <div class="map-footer">
+            <button type="button" id="layer-toggle" class="quiet" aria-pressed="true"><span aria-hidden="true">◇</span> Warstwa graczy</button>
+            <span id="map-status" class="status" role="status"></span>
+          </div>
+        </div>
+      </section>
+      <section id="notes" class="workspace" aria-label="Notatki" hidden>
+        <aside class="sidebar" id="notes-panel">
+          <div class="sidebar-heading"><h2>Katalog notatek</h2><button id="notes-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
+          <label class="search-label"><span class="sr-only">Szukaj po nazwie</span><input id="note-search" type="search" placeholder="Szukaj po nazwie"></label>
+          <button type="button" id="create-open" class="accent new-note">＋ Nowa notatka</button>
+          <div id="notes-list" class="catalog"></div>
+        </aside>
+        <div class="work-area notes-area">
+          <div class="work-heading">
+            <button type="button" id="notes-show" class="only-mobile quiet" aria-controls="notes-panel" aria-expanded="false">Katalog</button>
+            <h1 id="note-title">Notatki graczy</h1>
+            <div class="segmented" aria-label="Tryb notatki">
+              <button type="button" id="note-view" aria-pressed="true">Podgląd</button>
+              <button type="button" id="note-edit" aria-pressed="false">Edycja</button>
+            </div>
+          </div>
+          <div class="note-meta">
+            <span id="note-status" class="status" role="status"></span>
+            <button type="button" id="note-save" class="accent" hidden>Zapisz</button>
+          </div>
+          <div id="note-message" class="note-message" aria-live="polite" hidden></div>
+          <div id="note-preview" class="note-preview"></div>
+          <div id="note-write" hidden>
+            <div id="markdown-tools" class="markdown-tools" aria-label="Formatowanie Markdown"></div>
+            <div id="merge-reference"></div>
+            <div id="note-editor"></div>
+          </div>
+        </div>
+        <dialog id="create-note" aria-labelledby="create-title">
+          <form>
+            <h2 id="create-title">Nowa notatka</h2>
+            <label>Nazwa<input name="name" maxlength="123" required autocomplete="off" placeholder="Nazwa notatki"></label>
+            <label>Folder<select name="folder"></select></label>
+            <label data-template hidden>Szablon<select name="template"></select></label>
+            <p class="form-error" role="alert"></p>
+            <div class="row wrap"><button type="submit" class="accent">Utwórz</button><button type="button" data-close>Anuluj</button></div>
+          </form>
+        </dialog>
+      </section>
+    </main>
+    <dialog id="nick-dialog" aria-labelledby="nick-title">
+      <form>
+        <span class="brand-mark gate-mark" aria-hidden="true">✧</span>
+        <h1 id="nick-title">Atlas Opacus</h1>
+        <label>Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
+        <p id="nick-error" class="form-error" role="alert"></p>
+        <div class="row wrap"><button type="submit" id="nick-submit" class="accent">Wejdź</button><button type="button" id="nick-cancel" hidden>Anuluj</button></div>
+      </form>
+    </dialog>
+  </div>
+  <script type="module" src="/web/main.ts"></script>
+</body>
+</html>

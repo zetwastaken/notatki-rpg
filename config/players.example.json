@@ -1,0 +1,6 @@
+{
+  "assetDirectories": ["Załączniki"],
+  "templates": [
+    {"id":"wyprawa","title":"Raport z wyprawy","source":"_templates/Raport.md"}
+  ]
+}
