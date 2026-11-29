@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { CORE_SCHEMA, load } from 'js-yaml'
 import { md, escape, fragmentKey, splitFrontmatter } from '../shared/markdown.mjs'
 import { colorOwner } from '../shared/map-colors.mjs'
+import { featureLayerId, markerIcons, playerLayer, shapeNames } from '../shared/map-layers.mjs'
 import { HttpError } from './files.mjs'
 
 const stylesheet = new URL('./pdf-export.css', import.meta.url)
@@ -14,7 +15,6 @@ const noteName = (path) => basename(path).replace(/\.md$/iu, '')
 const xml = (value) => escape(String(value))
 const dateFormat = new Intl.DateTimeFormat('pl-PL', { dateStyle: 'long', timeZone: 'Europe/Warsaw' })
 const filenameDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Warsaw' })
-const shapeNames = { pin: 'Pinezka', route: 'Trasa', area: 'Obszar', rectangle: 'Prostokąt' }
 const link = (id, title) => `<a href="#${id}">${xml(title)}</a>`
 const tocEntry = (id, title) => `<li>${link(id, title)}</li>`
 
@@ -26,29 +26,33 @@ function tags(yaml) {
   } catch { return '' }
 }
 
-function atlasMap(map, notes, players, image, id) {
+function atlasMap(map, notes, players, image, id, usedIcons) {
   const { width, height, title, features } = map
   const center = ([x, y]) => [x, height - y]
   const shapes = []
   const markers = []
-  const entries = []
+  const layers = map.layers ?? [playerLayer]
+  const entries = new Map(layers.map((layer) => [layer.id, []]))
   const occupied = []
-  features.forEach((feature, index) => {
+  const order = new Map(layers.map((layer, index) => [layer.id, index]))
+  const ordered = [...features].sort((a, b) => order.get(featureLayerId(a)) - order.get(featureLayerId(b)))
+  ordered.forEach((feature, index) => {
     const n = index + 1
     const entry = `${id}-shape-${n}`
     const owner = colorOwner(feature)
     const requested = (owner && (players.get(owner.id)?.color ?? owner.color)) || feature.color
     const color = /^#[\da-f]{6}$/iu.test(requested) ? requested : '#875231'
-    const points = (feature.kind === 'pin' ? [feature.coordinates] : feature.coordinates).map(center)
+    const points = (feature.kind === 'pin' || feature.kind === 'text' ? [feature.coordinates] : feature.coordinates).map(center)
     const xs = points.map(([x]) => x)
     const ys = points.map(([, y]) => y)
     const left = Math.min(...xs), top = Math.min(...ys)
     const boxWidth = Math.max(...xs) - left, boxHeight = Math.max(...ys) - top
-    if (feature.kind === 'pin') shapes.push(`<circle cx="${left}" cy="${top}" r="${width * .008}" fill="${color}"/>`)
-    else if (feature.kind === 'rectangle') shapes.push(`<rect x="${left}" y="${top}" width="${boxWidth}" height="${boxHeight}" stroke="${color}" fill="${color}"/>`)
+    const drawing = []
+    if (feature.kind === 'pin' || feature.kind === 'text') drawing.push(`<circle cx="${left}" cy="${top}" r="${width * .008}" fill="${color}"/>`)
+    else if (feature.kind === 'rectangle') drawing.push(`<rect x="${left}" y="${top}" width="${boxWidth}" height="${boxHeight}" stroke="${color}" fill="${color}"/>`)
     else {
       const tag = feature.kind === 'area' ? 'polygon' : 'polyline'
-      shapes.push(`<${tag} points="${points.map(([x, y]) => `${x},${y}`).join(' ')}" stroke="${color}" fill="${feature.kind === 'area' ? color : 'none'}"/>`)
+      drawing.push(`<${tag} points="${points.map(([x, y]) => `${x},${y}`).join(' ')}" stroke="${color}" fill="${feature.kind === 'area' ? color : 'none'}"/>`)
     }
     const routeMidpoint = feature.kind === 'route' ? points[Math.floor(points.length / 2)] : undefined
     const anchor = routeMidpoint ?? [left + boxWidth / 2, top + boxHeight / 2]
@@ -64,15 +68,24 @@ function atlasMap(map, notes, players, image, id) {
     occupied.push(position)
     const [px, py] = position
     if (Math.hypot(x - px, y - py) > 1) {
-      shapes.push(`<line x1="${anchor[0]}" y1="${anchor[1]}" x2="${px * width / 100}" y2="${py * height / 100}" stroke-dasharray="4 3"/>`)
+      drawing.push(`<line x1="${anchor[0]}" y1="${anchor[1]}" x2="${px * width / 100}" y2="${py * height / 100}" stroke-dasharray="4 3"/>`)
     }
+    shapes.unshift(drawing.join(''))
     const note = notes.get(feature.notePath)
     const label = feature.label || (note ? noteName(feature.notePath) : shapeNames[feature.kind])
     markers.push(`<a class="map-number" href="#${entry}" style="left:${px}%;top:${py}%;border-color:${color}">${n}</a>`)
     const destination = note ? ` · ${link(note.id, noteName(feature.notePath))}`
       : feature.notePath ? ' · Notatka niedostępna' : ''
-    entries.push(`<li id="${entry}"><strong>${xml(label)}</strong> <span class="subtle">${xml(shapeNames[feature.kind])}${destination}</span></li>`)
+    const icon = feature.kind === 'pin' && feature.iconId !== 'classic' && Object.hasOwn(markerIcons, feature.iconId) ? feature.iconId : ''
+    if (icon) usedIcons.add(icon)
+    const glyph = icon ? `<img class="legend-marker" src="atlas-image:marker-${icon}" alt="${xml(markerIcons[icon])}"> ` : ''
+    const description = feature.description ? `<p class="legend-description">${xml(feature.description)}</p>` : ''
+    entries.get(featureLayerId(feature))?.push(`<li id="${entry}"><span class="legend-index">${n}.</span>${glyph}<strong>${xml(label)}</strong> <span class="subtle">${xml(shapeNames[feature.kind])}${destination}</span>${description}</li>`)
   })
+  const legend = layers.map(({ id: key, name }) => {
+    const items = entries.get(key)
+    return items.length ? `<h3 class="legend-layer">${xml(name)}</h3><ol class="legend">${items.join('')}</ol>` : ''
+  }).join('')
   const frameWidth = Math.min(168, 158 * width / height)
   return `<section class="map-sheet"><h2 id="${id}">${xml(title)}</h2>
     <div class="map-frame" style="width:${frameWidth}mm;height:${frameWidth * height / width}mm">
@@ -81,7 +94,7 @@ function atlasMap(map, notes, players, image, id) {
         <g stroke="#fff3d4" stroke-width="${width * .003}" fill-opacity=".3">${shapes.join('')}</g>
       </svg>${markers.join('')}
     </div>
-    ${entries.length ? `<ol class="legend">${entries.join('')}</ol>` : '<p class="subtle">Mapa bez zaznaczeń.</p>'}
+    ${legend || '<p class="subtle">Mapa bez zaznaczeń.</p>'}
     ${link('spis', 'Wróć do spisu treści')}</section>`
 }
 
@@ -174,7 +187,8 @@ export function formatExport(index, saved, maps, players, origin, date, css) {
   const figures = imageOnly.length ? `<section id="ilustracje"><h2>Ilustracje</h2>${imageOnly.map(([path, item]) =>
     `<figure id="${item.id}"><img src="atlas-image:${item.id}" alt="${xml(basename(path))}"><figcaption>${xml(basename(path))}</figcaption></figure>`).join('')}</section>` : ''
   const mapToc = maps.map((map, i) => tocEntry(`mapa-${i + 1}`, map.title)).join('')
-  const atlas = maps.map((map, i) => atlasMap(map, notes, players, `atlas-image:mapa-${i + 1}`, `mapa-${i + 1}`)).join('')
+  const usedIcons = new Set()
+  const atlas = maps.map((map, i) => atlasMap(map, notes, players, `atlas-image:mapa-${i + 1}`, `mapa-${i + 1}`, usedIcons)).join('')
   const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Atlas Opacus</title><style>${css}</style></head><body>
     <header class="cover"><div class="cover-mark">✧</div><h1>Atlas Opacus</h1>
     <p>Notatki graczy i mapy Platformy</p><p class="cover-date">${xml(dateFormat.format(date))}</p></header>
@@ -182,7 +196,7 @@ export function formatExport(index, saved, maps, players, origin, date, css) {
     ${mapToc ? `<li>${link('mapy', 'Mapy Platformy')}<ol>${mapToc}</ol></li>` : ''}</ol></nav>
     <main>${general.body}${rest.body}${figures}
     ${atlas ? `<section class="map-chapter"><h1 id="mapy">Mapy Platformy</h1>${atlas}</section>` : ''}</main></body></html>`
-  return { html, images }
+  return { html, images, usedIcons }
 }
 
 async function resource({ handle, type }) {
@@ -228,15 +242,19 @@ export function knowledgeExport(notes, maps, profiles) {
       const resources = {}
       for (const [i, map] of mapList.entries()) {
         signal.throwIfAborted()
-        const { features } = await maps.overlay(map.id)
+        const { features, layers } = await maps.overlay(map.id)
         resources[`mapa-${i + 1}`] = await resource({ ...await maps.image(map.id), type: 'image/png' })
-        allMaps.push({ ...map, features })
+        allMaps.push({ ...map, features, layers })
       }
-      const { html, images } = formatExport(index, saved, allMaps,
+      const { html, images, usedIcons } = formatExport(index, saved, allMaps,
         new Map(profiles.list().map((player) => [player.id, player])), origin, date, css)
       for (const [path, image] of images) {
         signal.throwIfAborted()
         resources[image.id] = await resource(await notes.asset(path))
+      }
+      for (const icon of usedIcons) {
+        const bytes = await readFile(new URL(`../shared/map-icons/${icon}.png`, import.meta.url))
+        resources[`marker-${icon}`] = { data: bytes.toString('base64'), type: 'image/png' }
       }
       signal.throwIfAborted()
       const pdf = await renderPdf({ html, resources }, signal)

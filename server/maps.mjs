@@ -2,6 +2,7 @@ import { access, lstat, mkdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
 import { colorOwner, nextMapColor } from '../shared/map-colors.mjs'
+import { featureLayerId, markerIcons, playerLayer, playerLayerId, shapeNames } from '../shared/map-layers.mjs'
 import { historyLimit } from './history.mjs'
 import {
   atomicWrite, HttpError, invalid, locate, missing, openFile, readLimited,
@@ -12,7 +13,7 @@ const idPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
 const overlayLimit = 8 * 1024 * 1024
-const kinds = new Set(['pin', 'route', 'area', 'rectangle'])
+const kinds = new Set(Object.keys(shapeNames))
 
 function isUuid(value) {
   return typeof value === 'string' && uuidPattern.test(value)
@@ -60,7 +61,7 @@ function checkEdges(points) {
 }
 
 function geometry(kind, coordinates, map) {
-  if (kind === 'pin') return point(coordinates, map)
+  if (kind === 'pin' || kind === 'text') return point(coordinates, map)
   const min = kind === 'area' ? 3 : 2
   const max = kind === 'rectangle' ? 2 : 500
   if (!Array.isArray(coordinates) || coordinates.length < min || coordinates.length > max) {
@@ -77,26 +78,57 @@ function geometry(kind, coordinates, map) {
   return points
 }
 
-function featureInput(value, map) {
-  const { kind, coordinates, color, label = '', notePath = null } = value ?? {}
+function featureInput(value, map, previous) {
+  const { kind, coordinates, color, label = '', notePath = null,
+    description = previous?.description ?? '', layerId = featureLayerId(previous ?? {}),
+    iconId = previous?.iconId ?? 'classic' } = value ?? {}
   if (!kinds.has(kind) || typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/u.test(color)
-    || typeof label !== 'string' || label.length > 150 || /[\x00-\x1f\x7f]/u.test(label)) {
+    || typeof label !== 'string' || label.length > 150 || /[\x00-\x1f\x7f]/u.test(label) || (kind === 'text' && !label.trim())
+    || typeof description !== 'string' || description.length > 2000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/u.test(description)
+    || (layerId !== playerLayerId && !isUuid(layerId))
+    || typeof iconId !== 'string' || !Object.hasOwn(markerIcons, iconId) || (kind !== 'pin' && iconId !== 'classic')) {
     throw invalid('Nieprawidłowy typ, podpis lub kolor zaznaczenia.')
   }
   const note = notePath === null ? null : relativePath(notePath)
   if (note && !/\.md$/iu.test(note)) throw invalid('Odsyłacz musi prowadzić do notatki.')
-  return { kind, coordinates: geometry(kind, coordinates, map), color, label: label.trim(), notePath: note }
+  return { kind, coordinates: geometry(kind, coordinates, map), color, label: label.trim(), notePath: note,
+    layerId, description: description.replace(/\r\n?/gu, '\n').trim(), ...(kind === 'pin' ? { iconId } : {}) }
+}
+
+function emptyOverlay(mapId) {
+  return { schemaVersion: 2, mapId, revision: 0, layerRevision: 0, layers: [{ ...playerLayer }],
+    layerOperations: [], features: [], deleted: [] }
+}
+
+function layerName(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 60 || /[\x00-\x1f\x7f]/u.test(value)) {
+    throw invalid('Podaj nazwę warstwy o długości do 60 znaków.')
+  }
+  return value.trim().normalize('NFC')
 }
 
 function parseOverlay(bytes, map) {
   const overlay = JSON.parse(bytes)
-  if (overlay.schemaVersion !== 1 || overlay.mapId !== map.id
+  if (![1, 2].includes(overlay.schemaVersion) || overlay.mapId !== map.id
     || !Number.isSafeInteger(overlay.revision) || overlay.revision < 0
     || !Array.isArray(overlay.features) || !Array.isArray(overlay.deleted)
     || (overlay.history !== undefined && !Array.isArray(overlay.history))) throw new Error('Invalid overlay schema')
+  if (overlay.schemaVersion === 1) {
+    Object.assign(overlay, { schemaVersion: 2, layers: [{ ...playerLayer }], layerRevision: 0, layerOperations: [] })
+  }
+  if (!Array.isArray(overlay.layers) || !Number.isSafeInteger(overlay.layerRevision) || overlay.layerRevision < 0
+    || !Array.isArray(overlay.layerOperations) || !overlay.layerOperations.every(isUuid)) throw new Error('Invalid layers')
+  const layers = new Set()
+  for (const { id, name } of overlay.layers) {
+    if (layers.has(id) || (id !== playerLayerId && !isUuid(id))) throw new Error('Invalid layer')
+    layerName(name)
+    layers.add(id)
+  }
+  if (!layers.has(playerLayerId)) throw new Error('Missing default layer')
   const ids = new Set()
   for (const feature of overlay.features) {
-    featureInput(feature, map)
+    Object.assign(feature, featureInput(feature, map))
+    if (!layers.has(feature.layerId)) throw new Error('Feature outside layers')
     if (!isUuid(feature.id) || !isUuid(feature.lastOperation) || !isUuid(feature.createdOperation)
       || !Number.isSafeInteger(feature.version) || feature.version < 1 || ids.has(feature.id)
       || typeof feature.author !== 'string' || typeof feature.createdAt !== 'string' || typeof feature.updatedAt !== 'string') {
@@ -181,7 +213,7 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
       const stat = await lstat(file)
       if (!stat.isFile()) throw new Error('Overlay is not a regular file')
     } catch (error) {
-      if (error.code === 'ENOENT') return { schemaVersion: 1, mapId: map.id, revision: 0, features: [], deleted: [] }
+      if (error.code === 'ENOENT') return emptyOverlay(map.id)
       throw error
     }
     try {
@@ -192,10 +224,57 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
     }
   }
 
-  const publicOverlay = ({ schemaVersion, mapId, revision, features, history = [] }) => ({
-    schemaVersion, mapId, revision, history,
+  const publicOverlay = ({ schemaVersion, mapId, revision, features, layers, layerRevision, history = [] }) => ({
+    schemaVersion, mapId, revision, history, layers, layerRevision,
     features: features.map(({ lastOperation, createdOperation, ...feature }) => feature),
   })
+
+  async function saveOverlay(map, overlay) {
+    overlay.revision++
+    const bytes = Buffer.from(JSON.stringify(overlay) + '\n')
+    if (bytes.length > overlayLimit) throw new HttpError(413, 'Warstwy mapy osiągnęły limit rozmiaru.')
+    await atomicWrite(path.join(overlayDir, `${map.id}.json`), bytes)
+    return publicOverlay(overlay)
+  }
+
+  async function modifyLayers(mapId, body, actor) {
+    const map = getMap(mapId)
+    const { action, id, operationId, baseLayerRevision } = body ?? {}
+    if (!isUuid(operationId) || !Number.isSafeInteger(baseLayerRevision) || baseLayerRevision < 0) throw invalid()
+    return write(map.id, async () => {
+      const overlay = await readOverlay(map)
+      if (overlay.layerOperations.includes(operationId)) return publicOverlay(overlay)
+      if (baseLayerRevision !== overlay.layerRevision) throw new HttpError(409, 'Lista warstw zmieniła się. Sprawdź aktualną kolejność.')
+      const layer = overlay.layers.find((entry) => entry.id === id)
+      if (action === 'create' || action === 'rename') {
+        if (action === 'create' ? !isUuid(id) || layer : !layer) throw invalid()
+        const name = layerName(body.name)
+        if (overlay.layers.some((entry) => entry.id !== id && entry.name.toLocaleLowerCase('pl') === name.toLocaleLowerCase('pl'))) {
+          throw invalid('Warstwa o tej nazwie już istnieje.')
+        }
+        if (layer) layer.name = name
+        else overlay.layers.unshift({ id, name })
+      } else if (action === 'reorder') {
+        const byId = new Map(overlay.layers.map((entry) => [entry.id, entry]))
+        const order = body.order
+        if (!Array.isArray(order) || new Set(order).size !== byId.size || order.length !== byId.size
+          || order.some((key) => !byId.has(key))) throw invalid()
+        overlay.layers = order.map((key) => byId.get(key))
+      } else if (action === 'delete' && layer && id !== playerLayerId) {
+        overlay.layers = overlay.layers.filter((entry) => entry.id !== id)
+        for (const feature of overlay.features) {
+          if (feature.layerId !== id) continue
+          feature.layerId = playerLayerId
+          feature.version++
+          feature.updatedAt = new Date().toISOString()
+          if (actor) feature.editedBy = actor
+        }
+      } else throw invalid()
+      overlay.layerRevision++
+      overlay.layerOperations = [operationId, ...overlay.layerOperations].slice(0, historyLimit)
+      return saveOverlay(map, overlay)
+    })
+  }
 
   async function mutate(mapId, action, featureId, body, actor) {
     const map = getMap(mapId)
@@ -235,7 +314,12 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
         overlay.deleted.push({ id: featureId, operationId, createdOperation: feature.createdOperation })
       } else {
         const paint = nextMapColor(colorChoice, body.feature?.color, feature, actor)
-        const next = featureInput({ ...body.feature, color: paint.color }, map)
+        const next = featureInput({ ...body.feature, color: paint.color }, map, feature)
+        if (!overlay.layers.some(({ id }) => id === next.layerId)) {
+          throw new HttpError(409, 'Warstwa została usunięta. Wybierz inną warstwę.', {
+            layerMissing: true, current: feature ? publicOverlay({ ...overlay, features: [feature] }).features[0] : null,
+          })
+        }
         const colorBinding = paint.colorBy === undefined ? {} : { colorBy: paint.colorBy }
         if (next.kind === 'area') checkEdges(next.coordinates)
         if (next.notePath && next.notePath !== feature?.notePath) await getNote(next.notePath)
@@ -251,6 +335,9 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
           if (JSON.stringify(next.coordinates) !== JSON.stringify(feature.coordinates)) changes.push('Położenie lub kształt')
           if (next.label !== feature.label) changes.push('Podpis')
           if (next.notePath !== feature.notePath) changes.push('Powiązana notatka')
+          if (next.layerId !== feature.layerId) changes.push('Warstwa')
+          if (next.description !== feature.description) changes.push('Opis')
+          if (next.iconId !== feature.iconId) changes.push('Ikona')
           if ((colorChoice === 'custom' || colorChoice === 'profile')
             && (next.color !== feature.color || paint.colorBy?.id !== colorOwner(feature)?.id)) changes.push('Kolor')
           current = {
@@ -263,16 +350,12 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
       if (actor) overlay.history = [{
         id: operationId, at: now, action, featureId, actor, kind: current.kind, label: current.label, changes,
       }, ...(overlay.history ?? [])].slice(0, historyLimit)
-      overlay.revision++
-      const bytes = Buffer.from(JSON.stringify(overlay) + '\n')
-      if (bytes.length > overlayLimit) throw new HttpError(413, 'Warstwa mapy osiągnęła limit rozmiaru.')
-      await atomicWrite(path.join(overlayDir, `${map.id}.json`), bytes)
-      return publicOverlay(overlay)
+      return saveOverlay(map, overlay)
     })
   }
 
   return {
-    list, image, mutate,
+    list, image, mutate, modifyLayers,
     overlay: (id) => {
       const map = getMap(id)
       return write(map.id, async () => publicOverlay(await readOverlay(map)))

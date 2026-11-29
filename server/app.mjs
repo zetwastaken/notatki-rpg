@@ -72,6 +72,9 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     await stream(req, res, handle, 'image/png', version, size)
   })
   app.get('/api/maps/:id/overlay', async (req, res) => json(req, res, await maps.overlay(req.params.id)))
+  app.patch('/api/maps/:id/layers', async (req, res) => {
+    res.json(await maps.modifyLayers(req.params.id, req.body, actor(req)))
+  })
   app.post('/api/maps/:id/features', async (req, res) => {
     res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req)))
   })

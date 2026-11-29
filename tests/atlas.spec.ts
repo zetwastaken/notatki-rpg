@@ -453,9 +453,101 @@ test('map labels follow their shapes and the player layer', async ({ page }, inf
   const moved = overlay.features.find(({ label }: { label: string }) => label === updated)
   expect(moved.coordinates[0][1]).toBeLessThan(550)
   await page.locator('#layer-toggle').click()
-  await expect(labels).toHaveCount(0)
+  const playerLayer = page.getByRole('checkbox', { name: 'Warstwa graczy', exact: true })
+  await playerLayer.uncheck()
+  await expect(updatedLabel).toBeHidden()
+  await playerLayer.check()
+  await expect(updatedLabel).toBeVisible()
   await page.locator('#layer-toggle').click()
   await expect(updatedLabel).toBeVisible()
+})
+
+test('map layers stay shared while visibility, labels and pin icons work on touch and desktop', async ({ page, browser, baseURL }, info) => {
+  const context = await browser.newContext({ baseURL })
+  try {
+    const other = await context.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(other, 'Marek')])
+    const touch = info.project.name !== 'desktop'
+    const uid = randomUUID().slice(0, 6)
+    const tactical = `Bastion ${uid}`
+    const patrol = `Patrol ${uid}`
+    const text = `Punkt odprawy ${uid}`
+    const panel = page.getByRole('region', { name: 'Warstwy mapy' })
+    const open = () => page.locator('#layer-toggle').click()
+    const close = () => panel.getByRole('button', { name: 'Zamknij', exact: true }).click()
+    const row = (name: string) => panel.locator('.map-layer-row').filter({ has: page.getByRole('checkbox', { name, exact: true }) })
+    async function addLayer(name: string) {
+      await panel.getByRole('button', { name: /Nowa warstwa/ }).click()
+      await panel.getByLabel('Nazwa warstwy').fill(name)
+      await panel.getByRole('button', { name: 'Zapisz warstwę' }).click()
+      await expect(row(name).getByRole('button', { name: 'Aktywna' })).toBeVisible()
+    }
+    await open()
+    await addLayer(tactical)
+    await addLayer(patrol)
+    await row(tactical).getByLabel(`Opcje warstwy ${tactical}`).click()
+    await row(tactical).getByRole('button', { name: 'Przesuń w górę' }).click()
+    await expect(panel.getByRole('checkbox').first()).toHaveAccessibleName(tactical)
+    await row(tactical).getByRole('button', { name: 'Rysuj tutaj' }).click()
+    await close()
+    await page.locator('#map-draw').click()
+    await page.locator('#draw-tools').getByRole('button', { name: /Tekst/ }).click()
+    await mapTap(page, .31, .33, touch)
+    await page.getByRole('dialog', { name: 'Tekst na mapie' }).getByLabel('Napis').fill(text)
+    await page.getByRole('button', { name: 'Dodaj tekst' }).click()
+    const marker = page.locator('.atlas-text').filter({ hasText: text })
+    await expect(marker).toBeVisible()
+    await expect(page.locator('#map-status')).toHaveText('Warstwa zsynchronizowana')
+    if (touch) await marker.tap()
+    else await marker.click()
+    const details = page.locator('#feature-panel')
+    await details.getByRole('button', { name: 'Edytuj', exact: true }).click()
+    await details.getByLabel('Opis', { exact: true }).fill('Opis działań zwiadu.')
+    await details.getByRole('combobox', { name: 'Warstwa', exact: true }).selectOption({ label: patrol })
+    await details.getByRole('button', { name: 'Zapisz zaznaczenie' }).click()
+    await expect(details).toContainText('Opis działań zwiadu.')
+    await page.locator('#map-draw').click()
+    await page.locator('#draw-tools').getByRole('button', { name: /Pinezka/ }).click()
+    await page.getByRole('button', { name: /Ikona.*Klasyczna/ }).click()
+    const icon = page.getByRole('dialog', { name: 'Ikona pinezki' }).getByRole('button', { name: 'Bastion', exact: true })
+    await expect(icon.locator('img')).toHaveJSProperty('complete', true)
+    await icon.click()
+    await mapTap(page, .51, .38, touch)
+    let pinId = ''
+    await expect.poll(async () => {
+      const { features } = await (await page.request.get('/api/maps/katedra/overlay')).json()
+      const latest = features.at(-1)
+      pinId = latest?.id ?? ''
+      return latest?.iconId
+    }).toBe('bastion')
+    await expect(page.locator(`.atlas-pin[data-feature-id="${pinId}"] .marker-glyph`)).toBeVisible()
+    await open()
+    await row(patrol).getByRole('checkbox').uncheck()
+    await expect(marker).toBeHidden()
+    await expect(other.locator('.atlas-text').filter({ hasText: text })).toBeVisible()
+    await page.reload()
+    await page.locator('#layer-toggle').click()
+    await expect(row(patrol).getByRole('checkbox')).not.toBeChecked()
+    await row(patrol).getByRole('checkbox').check()
+    await expect(marker).toBeVisible()
+    await close()
+    await page.locator('#map-draw').click()
+    await page.locator('#draw-tools').getByRole('button', { name: /Tekst/ }).click()
+    await mapTap(page, .23, .27, touch)
+    const draft = page.getByRole('dialog', { name: 'Tekst na mapie' })
+    await draft.getByLabel('Napis').fill(`Szkic ${uid}`)
+    const current = await (await other.request.get('/api/maps/katedra/overlay')).json()
+    const layerId = current.layers.find(({ name }: { name: string }) => name === tactical).id
+    const deleted = await other.request.patch('/api/maps/katedra/layers', {
+      data: { action: 'delete', id: layerId, baseLayerRevision: current.layerRevision, operationId: randomUUID() },
+    })
+    expect(deleted.status()).toBe(200)
+    await draft.getByRole('button', { name: 'Dodaj tekst' }).click()
+    const conflicts = page.locator('#map-conflicts')
+    await conflicts.getByRole('combobox', { name: 'Nowa warstwa' }).selectOption({ label: patrol })
+    await conflicts.getByRole('button', { name: 'Zapisz w tej warstwie' }).click()
+    await expect(other.locator('.atlas-text').filter({ hasText: `Szkic ${uid}` })).toBeVisible()
+  } finally { await context.close() }
 })
 
 test('map drawing and note saving can use the documented keyboard shortcuts', async ({ page }, info) => {

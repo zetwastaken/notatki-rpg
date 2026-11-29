@@ -24,10 +24,17 @@ export type MapInfo = {
   imageError?: string
 }
 export type Point = [number, number]
-export type Shape = { kind: 'pin'; coordinates: Point } | {
+export type Shape = { kind: 'pin'; coordinates: Point } | { kind: 'text'; coordinates: Point } | {
   kind: 'route' | 'area' | 'rectangle'; coordinates: Point[]
 }
-export type FeatureInput = Shape & { color: string; label: string; notePath: string | null }
+export type FeatureInput = Shape & {
+  color: string; label: string; notePath: string | null
+  layerId?: string; description?: string; iconId?: string
+}
+export type MapLayer = { id: string; name: string }
+export type LayerChange = { action: 'create' | 'rename'; id: string; name: string }
+  | { action: 'reorder'; order: string[] }
+  | { action: 'delete'; id: string }
 export type MapColorChoice = 'profile' | 'custom' | 'keep'
 export type Feature = FeatureInput & {
   id: string
@@ -40,7 +47,9 @@ export type Feature = FeatureInput & {
   colorBy?: Player | null
 }
 export type MapChange = Change & { featureId: string; kind: Shape['kind']; label: string; changes: string[] }
-export type Overlay = { mapId: string; revision: number; features: Feature[]; history?: MapChange[] }
+export type Overlay = {
+  mapId: string; revision: number; layers: MapLayer[]; layerRevision: number; features: Feature[]; history?: MapChange[]
+}
 export type Operation = { mapId: string; id: string; operationId: string } & (
   | { action: 'create'; feature: FeatureInput; author: string; colorChoice?: Exclude<MapColorChoice, 'keep'> }
   | { action: 'update'; feature: FeatureInput; baseVersion: number; colorChoice?: MapColorChoice }

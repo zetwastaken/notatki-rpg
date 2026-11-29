@@ -62,3 +62,8 @@ pre code { white-space: inherit; }
   font: bold 8pt/4mm "DejaVu Sans"; text-align: center; text-decoration: none;
 }
 .legend li { padding: .25em 0; break-inside: avoid; }
+.legend-layer { font-size: 12pt; margin: .6em 0 .3em; }
+.legend { margin-top: .3em; list-style: none; padding-left: 0; }
+.legend-index { display: inline-block; min-width: 1.6em; padding-right: .25em; }
+.legend-marker { width: 4mm; height: 4mm; vertical-align: middle; background: #3e2a1a; border-radius: .4mm; }
+.legend-description { white-space: pre-wrap; margin: .2em 0 0 1.6em; }

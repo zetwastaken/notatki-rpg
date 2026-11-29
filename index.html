@@ -58,12 +58,35 @@
             <div id="map-alerts" role="status"></div>
             <div id="map-conflicts" class="map-conflicts" hidden></div>
             <div id="feature-panel" class="feature-panel" hidden></div>
+            <section id="map-layer-panel" class="map-layer-panel" aria-label="Warstwy mapy" hidden>
+              <div class="row map-layer-heading">
+                <h2>Warstwy</h2><button type="button" id="map-layer-close">Zamknij</button>
+              </div>
+              <div id="map-layer-list"></div>
+              <p id="map-layer-error" role="status" class="muted"></p>
+              <button type="button" id="map-layer-new" class="accent">＋ Nowa warstwa</button>
+              <form id="map-layer-form" hidden>
+                <label>Nazwa warstwy<input name="layerName" maxlength="60" required></label>
+                <div class="row"><button type="submit" class="accent">Zapisz warstwę</button><button type="button" id="map-layer-cancel">Anuluj</button></div>
+              </form>
+            </section>
           </div>
           <div class="map-footer">
-            <button type="button" id="layer-toggle" class="quiet" aria-pressed="true"><span aria-hidden="true">◇</span> Warstwa graczy</button>
+            <button type="button" id="layer-toggle" aria-expanded="false" aria-controls="map-layer-panel">Warstwy</button>
             <span id="map-status" class="status" role="status"></span>
           </div>
         </div>
+        <dialog id="map-marker-dialog" aria-labelledby="map-marker-title">
+          <div class="row history-title"><h2 id="map-marker-title">Ikona pinezki</h2><button type="button" id="map-marker-close">Zamknij</button></div>
+          <div id="map-marker-options" class="map-marker-options"></div>
+        </dialog>
+        <dialog id="map-text-dialog" aria-labelledby="map-text-title">
+          <form>
+            <h2 id="map-text-title">Tekst na mapie</h2>
+            <label>Napis<input name="text" maxlength="150" required></label>
+            <div class="row"><button class="accent" type="submit">Dodaj tekst</button><button type="button" id="map-text-cancel">Anuluj</button></div>
+          </form>
+        </dialog>
         <dialog id="map-color-dialog" aria-labelledby="map-color-title">
           <form>
             <h2 id="map-color-title">Kolor zaznaczenia</h2>
@@ -169,7 +192,7 @@
       <div class="row history-title"><h2 id="shortcuts-title">Skróty klawiaturowe</h2><button type="button" id="shortcuts-close">Zamknij</button></div>
       <p class="muted">Kliknij mapę lub przejdź do niej klawiszem Tab, żeby użyć skrótów rysowania i widoku.</p>
       <dl class="shortcut-list">
-        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dt><dd>Pinezka, trasa, obszar, prostokąt</dd></div>
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></dt><dd>Pinezka, trasa, obszar, prostokąt, tekst</dd></div>
         <div><dt><kbd>Enter</kbd></dt><dd>Zakończ trasę lub obszar</dd></div>
         <div><dt><kbd>Backspace</kbd></dt><dd>Cofnij ostatni punkt</dd></div>
         <div><dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Powiększ, pomniejsz, dopasuj mapę</dd></div>

@@ -282,6 +282,43 @@ test('map features serialize, version independently and survive restart and requ
   assert.equal(await readFile(overlayFile, 'utf8'), '{broken')
 })
 
+test('map layers migrate existing marks and move their contents atomically on removal', async (t) => {
+  const { players, maps } = await vault(t)
+  const store = await mapsStore(players, maps, config, notesStore(players).get)
+  const map = 'katedra'
+  const oldId = randomUUID()
+  const file = path.join(players, '_map-overlays', map + '.json')
+  const stamp = new Date().toISOString()
+  await writeFile(file, JSON.stringify({
+    schemaVersion: 1, revision: 1, mapId: map, deleted: [],
+    features: [{ ...feature, id: oldId, author: 'Anka', version: 1, createdAt: stamp, updatedAt: stamp,
+      lastOperation: randomUUID(), createdOperation: randomUUID() }],
+  }))
+  assert.equal((await store.overlay(map)).features[0].layerId, 'players')
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).schemaVersion, 1)
+  const layer = randomUUID()
+  const add = { action: 'create', id: layer, name: 'Patrol', baseLayerRevision: 0, operationId: randomUUID() }
+  const created = await store.modifyLayers(map, add)
+  assert.deepEqual((await store.modifyLayers(map, add)).layers, created.layers)
+  const textId = randomUUID()
+  const text = { ...feature, layerId: layer, kind: 'text', label: 'Bastion', description: 'Pierwsza\nDruga linia' }
+  await store.mutate(map, 'create', textId, { operationId: randomUUID(), author: 'Anka', feature: text })
+  const ordered = await store.modifyLayers(map, {
+    action: 'reorder', order: ['players', layer], baseLayerRevision: 1, operationId: randomUUID(),
+  })
+  assert.deepEqual(ordered.layers.map(({ id }) => id), ['players', layer])
+  await assert.rejects(store.modifyLayers(map, { ...add, operationId: randomUUID() }), { status: 409 })
+  const removed = await store.modifyLayers(map, {
+    action: 'delete', id: layer, baseLayerRevision: 2, operationId: randomUUID(),
+  })
+  assert.deepEqual(removed.layers.map(({ id }) => id), ['players'])
+  assert.deepEqual(removed.features.map(({ layerId, version }) => [layerId, version]), [['players', 1], ['players', 2]])
+  assert.equal(removed.features[1].description, text.description)
+  await assert.rejects(store.mutate(map, 'create', randomUUID(), {
+    operationId: randomUUID(), author: 'Anka', feature: text,
+  }), (error) => error.status === 409 && error.data.layerMissing)
+})
+
 test('map images are allowlisted and versioned independently of logical geometry', async (t) => {
   const { players, maps } = await vault(t)
   const store = await mapsStore(players, maps, config, notesStore(players).get)

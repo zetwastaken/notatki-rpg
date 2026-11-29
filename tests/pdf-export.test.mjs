@@ -27,3 +27,20 @@ test('PDF marks link to unique exported destinations and use the map coordinates
   assert.match(html, /href="#mapa-1-shape-1"/u)
   assert.deepEqual([...images.keys()], ['Obrazy/Plan.png'])
 })
+
+test('PDF legend keeps the map numbering across layers and prints text, descriptions and icons', () => {
+  const index = { notes: [], assets: [] }
+  const features = [
+    { kind: 'text', coordinates: [50, 50], label: 'Punkt odprawy', description: '<ważne>', color: '#123456' },
+    { kind: 'pin', layerId: 'patrol', coordinates: [100, 150], label: 'Brama', iconId: 'gate', color: '#123456' },
+  ]
+  const { html, usedIcons } = formatExport(index, [], [{
+    title: 'Centralne miasto', width: 300, height: 300,
+    layers: [{ id: 'patrol', name: 'Patrol' }, { id: 'players', name: 'Warstwa graczy' }], features,
+  }], new Map(), 'http://atlas.lan', new Date(), '')
+  assert.match(html, /Patrol<\/h3><ol class="legend"><li id="mapa-1-shape-1"><span class="legend-index">1\./u)
+  assert.match(html, /Warstwa graczy<\/h3><ol class="legend"><li id="mapa-1-shape-2"><span class="legend-index">2\./u)
+  assert.match(html, /Punkt odprawy<\/strong>.*&lt;ważne&gt;/u)
+  assert.match(html, /src="atlas-image:marker-gate"/u)
+  assert.deepEqual([...usedIcons], ['gate'])
+})
