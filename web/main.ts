@@ -7,6 +7,14 @@ import { emptyIndex, NotesView } from './notes'
 import { profileDialog } from './profile'
 import type { MapInfo, NoteIndex, Player } from './types'
 
+const campaignBackground = import.meta.glob<string>('./assets/campaign-background.jpg', {
+  eager: true, query: '?url', import: 'default',
+})['./assets/campaign-background.jpg']
+if (campaignBackground) {
+  document.documentElement.dataset.campaignBackground = ''
+  document.documentElement.style.setProperty('--campaign-background', `url(${JSON.stringify(campaignBackground)})`)
+}
+
 const app = select(document, '#app')
 const workspace = select(app, '#workspace')
 const warning = select(app, '#app-warning')

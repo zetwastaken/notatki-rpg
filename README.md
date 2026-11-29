@@ -1,57 +1,83 @@
 # Notatki RPG
 
-Wspólne notatki i interaktywne mapy do sesji RPG. Gracze dołączają przez przeglądarkę i wybierają profil. MG może otworzyć te same pliki Markdown w Obsidianie.
+Wspólne notatki i interaktywne mapy do sesji RPG. Jedna osoba uruchamia serwer, a reszta drużyny dołącza przez przeglądarkę na komputerze lub telefonie. Notatki są zwykłymi plikami Markdown, które można otwierać również w Obsidianie.
 
 ## Start i stop
 
-- **Start.** Uruchom Docker Desktop i otwórz [start.command](start.command) w Finderze lub wpisz `./start.command` w Terminalu. Skrypt uruchomi serwer i otworzy aplikację w przeglądarce.
-- **Stop.** Otwórz [stop.command](stop.command) w Finderze lub wpisz `./stop.command` w Terminalu. Skrypt zatrzyma usługę i usunie jej kontener. To samo robi `docker compose rm --stop --force atlas`.
-
-Notatki, historia, profile i zaznaczenia na mapach są zapisywane na Macu w `PLAYER_DIR`. Przy kolejnym starcie Docker odtworzy kontener z dostępem do tych danych.
-
-## Pierwsze uruchomienie
-
-1. Uruchom Docker Desktop. Aby zacząć na osobnym vaulcie, uruchom `node scripts/fixtures.mjs` na Node.js 26. Próbka trafia do `.atlas-test/vault`, a zastępcze mapy do `.atlas-test/maps`. Powtórne uruchomienie zachowuje istniejące pliki.
-2. Skopiuj `.env.example` do `.env` i uzupełnij `PLAYER_DIR` oraz `MAP_DIR`. Przy testowaniu można użyć `.atlas-test/compose.env` jako wzoru. `PLAYER_DIR` wymaga jawnego wskazania istniejącego katalogu zapisu.
-3. Uruchom `start.command`. Skrypt dopasuje UID i GID do konta Maca i poczeka, aż serwer będzie gotowy. Polecenie przebudowania obrazu po zmianie kodu jest w tabeli poniżej.
+Uruchamiaj polecenia w katalogu repozytorium. Przed pierwszym startem przygotuj plik `.env` i katalogi według instrukcji poniżej.
 
 | Działanie | Polecenie |
 | --- | --- |
-| Start bez otwierania przeglądarki | `docker compose up -d --wait` |
-| Aktualizacja kodu | `docker compose up -d --build --wait` |
-| Stan i dziennik | `docker compose ps` · `docker compose logs -f atlas` |
+| Uruchom | `docker compose up -d --wait` |
+| Zatrzymaj | `docker compose stop` |
+| Zaktualizuj obraz po zmianie kodu | `docker compose up -d --build --wait` |
+| Sprawdź stan i logi | `docker compose ps` lub `docker compose logs -f atlas` |
 
-Przy ręcznym uruchamianiu Compose wpisz do `.env` wartości `ATLAS_UID` i `ATLAS_GID` z `id -u` i `id -g`. Przy błędzie montowania sprawdź, czy oba katalogi są dostępne w Docker Desktop i czy użytkownik kontenera może pisać w `PLAYER_DIR`. Status serwera jest pod `/api/health`.
+Na macOS możesz też otworzyć w Finderze [start.command](start.command) lub [stop.command](stop.command). Pierwszy skrypt uruchamia serwer i otwiera przeglądarkę, drugi zatrzymuje usługę i usuwa jej kontener.
 
-## Adres dla graczy
+## Pierwsze uruchomienie z własną kampanią
 
-Na komputerze MG otwórz `http://localhost:3000`. Graczom podaj `http://<adres-IP-MG>:3000`. Zastąp port wartością z `.env`, jeżeli ustawiono inny. Adres IP Maca sprawdzisz w **Ustawienia systemowe → Wi-Fi → Szczegóły → TCP/IP** lub poleceniem `ifconfig en0` dla aktywnego interfejsu Wi-Fi. Oba urządzenia muszą być w tej samej sieci. W razie blokady sprawdź zaporę Maca oraz izolację klientów sieci gościnnej.
+Potrzebujesz Dockera z Compose v2 na komputerze, który będzie hostem. Gracze potrzebują przeglądarki. Docker buduje aplikację i instaluje składniki potrzebne do eksportu PDF.
 
-Każdy, kto może połączyć się z portem aplikacji, może edytować publiczne dane i wpisać dowolny nick. Udostępniaj port w zaufanej sieci lokalnej i unikaj przekierowywania go w routerze.
+1. Pobierz lub sklonuj repozytorium. Obok niego utwórz katalog `kampania`, a w nim `notatki`, `mapy` i `config`. Możesz też użyć istniejących katalogów, w tym wspólnego folderu w sejfie Obsidiana.
+2. Skopiuj [`.env.example`](.env.example) do `.env` i wpisz ścieżki. Ścieżki względne zaczynają się w katalogu repozytorium.
 
-Przy pierwszym wejściu wybierz swój profil z listy. Po zmianie przeglądarki, urządzenia lub adresu aplikacji wybierz ten sam profil ponownie, żeby wrócić do swojego koloru i autorstwa zmian. Przez **Profil gracza** przy nicku możesz zmienić kolor lub przełączyć motyw **Jasny** i **Ciemny**. Kolor jest wspólny dla wszystkich urządzeń przypisanych do tego profilu. Motyw jest zapamiętywany przez przeglądarkę.
+   ```dotenv
+   PLAYER_DIR=../kampania/notatki
+   MAP_DIR=../kampania/mapy
+   ATLAS_CONFIG_DIR=../kampania/config
+   PORT=3000
+   ```
 
-Aplikacja zapisuje profile i wybory przeglądarek w `PLAYER_DIR/.atlas-players.json` na dysku hosta. Profile przetrwają zatrzymanie i ponowne utworzenie kontenera z tym samym katalogiem `PLAYER_DIR`. Plik `config/profiles.json` ustala listę przy pierwszym uruchomieniu wyboru profili.
+3. Umieść plik PNG w `MAP_DIR` i utwórz `maps.json` w `ATLAS_CONFIG_DIR`. Poniższy przykład używa pliku `okolica.png` o proporcjach 4:3. Więcej map dodasz jako kolejne wpisy na liście.
 
-Na mapie wybierz **+ Dodaj**, aby wstawić pinezkę lub narysować kształt. Nowe zaznaczenie domyślnie używa koloru twojego profilu. Przyciskiem **Kolor rysowania** możesz wybrać inny kolor dla następnego zaznaczenia. W edycji użyj **Zmień kolor**. Zmiana opisu lub kształtu zachowuje kolor obiektu. Szczegóły zaznaczenia, **Historia mapy** i **Historia** w menu **⋯** notatki oznaczają autorów zmian kolorami ich profili. Historia notatki łączy kolejne zapisy jednej osoby, gdy przerwa między nimi wynosi najwyżej dwie minuty. Aplikacja przechowuje do 40 wpisów historii na mapę i notatkę. Historia obejmuje działania wykonane w aplikacji od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
+   ```json
+   [
+     {"id": "okolica", "title": "Okolica", "source": "okolica.png", "width": 1600, "height": 1200}
+   ]
+   ```
 
-## Źródła map i notatki w Obsidianie
+4. Jeśli chcesz używać listy profili, przygotuj `profiles.json` przed pierwszym startem. Możesz skopiować [przykładowy plik](config/profiles.json) do swojego katalogu konfiguracji i wpisać nicki oraz kolory drużyny. Przy nowej kampanii bez tego pliku gracze podają własne nicki.
+5. Uruchom serwer i otwórz [http://localhost:3000](http://localhost:3000). Graczom w tej samej sieci podaj adres IP komputera z serwerem oraz port, np. `http://192.168.1.20:3000`. Jeśli ustawisz inny `PORT`, użyj go w obu adresach.
 
-- Ustaw `MAP_DIR` na katalog z plikami PNG własnych map kampanii. Compose montuje ten katalog tylko do odczytu.
-- Ustaw `PLAYER_DIR` na uzgodniony wspólny katalog wewnątrz vaulta. Przed podłączeniem sprawdź dostępność kopii zapasowej i uprawnienia zapisu. Uwzględnij w kopii notatki, `_map-overlays/`, `.atlas-players.json`, `.atlas-history/` i `.atlas-trash/`.
-- `config/maps.json` zawiera przykładową konfigurację trzech map o logicznym rozmiarze 1024 × 1024. Wpisz nazwy oraz pliki swojej kampanii. Nazwy źródeł są dopasowywane z uwzględnieniem normalizacji Unicode. Zachowaj ID map przy zmianie ich nazw wyświetlanych.
-- Aby udostępnić załączniki lub szablony, skopiuj `config/players.example.json` do `config/players.json`. Wpisz ścieżki względem `PLAYER_DIR`. Załączniki z wpisanych katalogów mogą być obrazami PNG, JPEG, WebP, GIF, AVIF lub PDF. Pliki szablonów są kopiowane przy tworzeniu notatki. Katalogi załączników i szablonów są wyłączone z drzewa notatek. Zmianę konfiguracji wczytasz przez `docker compose restart atlas`.
-- Obsidian otwiera dokładnie te pliki `.md`, które zapisuje aplikacja. Zmiana na dysku pojawia się przy kolejnym odświeżeniu. To samo dotyczy zmian na mapach w dwóch przeglądarkach. Bezpieczne współdzielenie jednej notatki działa przez rewizje i ręczne scalanie. Unikaj dokonywania dwóch zapisów tej samej notatki jednocześnie w Obsidianie i aplikacji, ponieważ Obsidian działa poza kolejką serwera.
-- W katalogu notatek wybierz **⋯ → Nowy folder**. Możesz utworzyć go w katalogu głównym graczy lub wewnątrz istniejącego folderu. Nowy folder pojawi się również w Obsidianie i na liście przy tworzeniu notatki.
-- **⋯ → Usuń notatkę** przenosi plik do kosza w `PLAYER_DIR/.atlas-trash/`. Aby odzyskać notatkę, przenieś plik z powrotem do jego folderu w `PLAYER_DIR`. Kosz zachowuje pierwotną ścieżkę wewnątrz folderu z datą usunięcia. Na Macu skrót `⌘⇧.` pokazuje ukryte foldery w Finderze.
-- Podgląd obsługuje m.in. tabele, checklisty, tagi, YAML, callouty, wyróżnienia, komentarze, wikilinki, odwołania do nagłówków i bloków oraz osadzenia dostępnych notatek i obrazów. Więcej niż jedno dopasowanie nazwy wymaga podania ścieżki w wikilinku. Osadzenia mają limity głębokości i liczby oraz wykrywają cykle. Przykład tej składni znajduje się w testowym `Dziennik wyprawy.md`. Funkcje wtyczek Obsidiana, takich jak Dataview, pozostają poza zakresem.
-- Jeśli Obsidian zapisuje linki względem całego sejfu, ustaw `vaultPrefix` w `config/players.json` na ścieżkę `PLAYER_DIR` względem sejfu, np. `Notatki graczy`. Aplikacja rozpozna wtedy link `[[Notatki graczy/Osada#Rynek]]` do nagłówka w udostępnionej notatce.
+Katalogi muszą już istnieć, a proces w kontenerze musi mieć prawo zapisu do `PLAYER_DIR`. Jeśli na Linuksie lub macOS uruchamiasz Compose ręcznie i masz problem z zapisem, ustaw w `.env` wartości `ATLAS_UID` i `ATLAS_GID` z poleceń `id -u` i `id -g`. Stan aplikacji sprawdzisz pod `/api/health`.
 
-### Podmiana tła mapy
+Profile służą do przypisywania kolorów i autorstwa. Każda osoba z dostępem do serwera może edytować udostępnione dane. Uruchamiaj aplikację w zaufanej sieci lokalnej.
 
-Podmień PNG pod tą samą nazwą. Przy zachowaniu kadru i orientacji możesz zmienić rozdzielczość. Aplikacja odświeży tło, a rysunki pozostaną w stałym układzie mapy, w pliku `_map-overlays/<id>.json`. W pliku oś `x` rośnie w prawo, oś `y` w górę i pozycja ma kolejność `[x,y]`. Leaflet używa `[y,x]`. Zmienione proporcje pokazują ostrzeżenie. Nowy kadr lub obrót mogą wymagać ręcznego dopasowania współrzędnych.
+## Korzystanie z aplikacji
+
+- **Notatki** — twórz pliki i foldery, przełączaj edytor między trybami **Na żywo** i **Markdown** oraz wpisuj `[[`, aby zobaczyć podpowiedzi linków. Wyszukiwarka otwiera notatkę w miejscu trafienia. **Autorzy** pokazują przy tekście osoby, które ostatnio go edytowały, a **⋯ → Historia** pokazuje zapisane zmiany.
+- **Mapy** — przez **＋ Dodaj** wstawiaj znaczniki, trasy, obszary lub podpisy. Łącz zaznaczenia z notatkami i przełączaj ich widoczność w panelu **Warstwy**. Nowe zaznaczenia domyślnie mają kolor profilu.
+- **Profile** — wybrany profil wraca na tej samej przeglądarce i pod tym samym adresem aplikacji. Jeśli lista profili jest włączona, na nowym urządzeniu wybierz ponownie ten sam profil, aby zachować kolor i autorstwo. Motyw jasny lub ciemny zapisuje się w przeglądarce.
+- **PDF** — w menu **⋯** katalogu notatek wybierz **Eksportuj wiedzę do PDF**. Plik zawiera spis treści, odnośniki wewnętrzne, notatki rozpoczynające się od nowych stron oraz mapy z naniesionymi zaznaczeniami.
+
+## Pliki i kopie zapasowe
+
+Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.
+
+- **Mapy** — `MAP_DIR` jest montowany tylko do odczytu. Zmieniaj `title` swobodnie, a `id` zachowaj, aby przypisane zaznaczenia pozostały na mapie. Podmiana PNG pod tą samą nazwą zachowa ich pozycje, jeśli obraz ma ten sam kadr, orientację i proporcje.
+- **Profile** — `profiles.json` ustala listę przy jej inicjalizacji. Po zapisaniu listy aplikacja wczytuje ją z `.atlas-players.json` i zachowuje zmiany kolorów wprowadzone przez graczy.
+- **Obsidian** — udostępnij folder przeznaczony dla drużyny. Unikaj jednoczesnego zapisu tej samej notatki w Obsidianie i przeglądarce. Przykładowy [`players.example.json`](config/players.example.json) pokazuje ustawienia katalogów załączników i szablonów. Skopiuj go jako `players.json` do swojego katalogu konfiguracji. Jeśli wikilinki wskazują ścieżki od głównego katalogu sejfu, wpisz w `vaultPrefix` ścieżkę od sejfu do `PLAYER_DIR`.
+- **Zmiany konfiguracji** — po edycji plików JSON użyj `docker compose restart atlas`. Po zmianie `.env` uruchom ponownie `docker compose up -d --wait`, aby Compose zastosował nowe ustawienia.
+
+### Własne tło interfejsu
+
+Zapisz plik JPEG jako `web/assets/campaign-background.jpg` i przebuduj obraz poleceniem z sekcji **Start i stop**. Aplikacja użyje zdjęcia pod mapami i w podglądzie notatek. Git pomija ten plik. Bez niego aplikacja używa gradientów.
+
+## Wersja demonstracyjna
+
+Przykładowe notatki i mapy wygenerujesz w osobnym katalogu za pomocą Node.js 26. Po pierwszym poleceniu ustaw `PORT=3001` w `.atlas-test/compose.env` i uruchom demonstrację pod adresem [http://localhost:3001](http://localhost:3001).
+
+```sh
+node scripts/fixtures.mjs
+docker compose --env-file .atlas-test/compose.env -p notatki-rpg-demo up -d --wait
+```
+
+Aby ją zatrzymać, użyj `docker compose --env-file .atlas-test/compose.env -p notatki-rpg-demo stop`.
 
 ## Testy
+
+Na Node.js 26 uruchom poniższe polecenia. Playwright testuje widok desktopowy i mobilny z własnym tymczasowym katalogiem danych.
 
 ```sh
 npm ci
@@ -59,17 +85,6 @@ npm test
 npx playwright install chromium webkit
 npm run test:e2e
 ```
-
-Playwright domyślnie uruchamia serwer z tymczasowym vaultem. Do testów osobnej instancji Docker można użyć `ATLAS_E2E_URL=http://localhost:3315 npx playwright test`. Wskaż wyłącznie instancję z danymi testowymi. Projekty Playwright obejmują Chromium na desktopie i profilu Pixel 7 oraz WebKit na profilach iPhone 13 i iPad.
-
-### Odbiór na drugim urządzeniu w LAN
-
-1. Na iPhonie, iPadzie i Androidzie otwórz adres LAN i wpisz nick. Sprawdź mapę w pionie i poziomie. Przesuń ją jednym palcem, przybliż dwoma palcami i narysuj trasę. Cofnij ostatni punkt i zakończ trasę.
-2. Włącz edycję pinezki, zmień położenie, podpis i notatkę. Sprawdź zmianę z drugiej sesji. Użyj panelu mapy i ekranu notatki w obu orientacjach.
-3. W notatce wpisz tekst z polskimi znakami, wklej tekst i zapisz z aktywną klawiaturą. Przy odłączonym Wi-Fi zmień treść lub dodaj pinezkę. Uśpij kartę, przywróć LAN i sprawdź zapis. Szkice są przypisane do przeglądarki i adresu aplikacji.
-4. Otwórz `.atlas-test/vault` jako osobny vault Obsidiana. Zmień testową notatkę w aplikacji i odczytaj ją w Obsidianie. Zmień osobną linię w Obsidianie i odczytaj ją w aplikacji. Powtórz z uzgodnioną próbką publicznych notatek przed włączeniem zapisu do vaulta kampanii.
-
-Emulacja pokrywa układ, tapnięcia, rysowanie, edycję i synchronizację. Gesty na rzeczywistym ekranie, klawiatura systemowa, zachowanie po uśpieniu oraz połączenie z drugiego urządzenia wymagają osobnego odbioru.
 
 ## Licencja
 

@@ -4,6 +4,7 @@ dist/
 .env.*
 !.env.example
 config/players.json
+web/assets/campaign-background.jpg
 .atlas-test/
 playwright-report/
 test-results/

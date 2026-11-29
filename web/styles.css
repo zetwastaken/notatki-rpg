@@ -151,6 +151,11 @@ h2 { font-size: 1.45rem }
   background-color: #211d17;
   background-image: radial-gradient(ellipse at 50% 35%, #382b22, #1a1614 85%);
 }
+:root[data-campaign-background] .map-stage {
+  background-image: linear-gradient(90deg, #191611ed, #211b159c 54%, #191611e8), var(--campaign-background);
+  background-position: center;
+  background-size: cover;
+}
 #map-canvas { flex: 1; width: 100%; background: transparent; outline-offset: -2px }
 .leaflet-container { font: inherit }
 .leaflet-container .leaflet-image-layer { outline: 1px solid #66513b; box-shadow: 0 10px 30px #0c090699 }
@@ -288,6 +293,11 @@ h2 { font-size: 1.45rem }
     radial-gradient(ellipse at top right, #d5b88444, transparent 66%),
     linear-gradient(90deg, #eadbc1 12%, #f2e6ce 54%, #e6d4b2);
   box-shadow: inset 0 1px #a38563 }
+:root[data-campaign-background] .note-preview {
+  background-image: linear-gradient(90deg, #eadbc1 12%, #f2e6ce 54%, #e6d4b2e6 100%), var(--campaign-background);
+  background-position: top right;
+  background-size: cover;
+}
 .empty-note { min-height: 70%; display: grid; place-content: center; text-align: center; gap: .55rem }
 .prose { width: min(100%, 72ch); margin-inline: auto; overflow-wrap: anywhere; line-height: 1.66 }
 .prose > * { margin-block: 0 1rem }
@@ -426,6 +436,9 @@ dialog .form-error:empty { display: none }
   .sidebar-heading { padding-block: 0 }
   .work-heading { padding-block: .35rem; gap: .15rem .45rem; flex-wrap: nowrap }
   .work-heading .only-mobile { padding-inline: .3rem; color: var(--green) }
+  :root[data-campaign-background] .map-stage {
+    background-image: linear-gradient(180deg, #211a14bd, #19150feb), var(--campaign-background);
+  }
   .page-title > h1 { order: 0; flex-basis: auto }
   #maps-show {
     flex: 0 0 44px;

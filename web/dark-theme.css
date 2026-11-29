@@ -16,6 +16,10 @@
   background-image: radial-gradient(ellipse at 50% 35%, #29221c, #15120f 85%);
 }
 
+:root[data-theme="dark"][data-campaign-background] .map-stage {
+  background-image: linear-gradient(130deg, #15120fe8, #1b1712a8 50%, #15120fec), var(--campaign-background);
+}
+
 :root[data-theme="dark"] .note-preview {
   --ink: #f0e3cc;
   --muted: #c6b59c;
@@ -30,6 +34,10 @@
     radial-gradient(ellipse at top right, #64433124, transparent 66%),
     linear-gradient(90deg, #241d18 12%, #272018 55%, #2b2119);
   box-shadow: inset 0 1px #674e36;
+}
+
+:root[data-theme="dark"][data-campaign-background] .note-preview {
+  background-image: linear-gradient(90deg, #241d18 12%, #272018f9 55%, #2b2119e7), var(--campaign-background);
 }
 
 :root[data-theme="dark"] .note-preview .prose { text-shadow: none }
