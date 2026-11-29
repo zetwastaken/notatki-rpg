@@ -103,6 +103,31 @@ h2 { font-size: 1.45rem }
   border-color: transparent;
   box-shadow: inset 2px 0 #d1a46b;
 }
+.note-search-field { position: relative }
+.note-search-field:has(button:not([hidden])) input { padding-inline-end: 44px }
+.note-search-field input::-webkit-search-cancel-button { display: none }
+#note-search-clear { position: absolute; inset: 0 0 auto auto; width: 44px; padding: 0; font-size: 1.25rem }
+.note-search-group { padding-block: .3rem; border-bottom: 1px solid var(--line) }
+.note-search-group:last-child { border-bottom: 0 }
+.note-search-group h3 { font: inherit; font-weight: 650 }
+.note-search-name { display: grid; gap: .1rem; line-height: 1.25 }
+.note-search-folder { color: var(--muted); font-size: .73rem; font-weight: 450 }
+.catalog .note-search-hit {
+  border-inline-start: 1px solid var(--line-strong); border-radius: 0 var(--radius) var(--radius) 0;
+  margin-inline-start: .65rem; width: calc(100% - .65rem); padding-inline: .55rem;
+  color: var(--muted); font-size: .81rem; font-weight: 450; line-height: 1.35;
+}
+.note-search-hit code { padding-inline: .15em; background: var(--panel); border-radius: 3px }
+.note-search-link { color: var(--gold); text-decoration: underline; text-underline-offset: .13em }
+.note-search-format-highlight { background: #4b3b25; color: var(--ink) }
+.note-search-more summary { padding: .65rem .65rem .45rem; cursor: pointer }
+.note-search-mark, .prose .note-search-mark { color: #271c0b; background: #f4d489; border-radius: 2px; text-shadow: none }
+.note-search-mark:focus { outline: 2px solid #785623; outline-offset: 2px }
+.note-search-source {
+  display: grid; gap: .35rem; margin-block: .65rem; padding: .6rem .75rem;
+  border-inline-start: 2px solid var(--line-strong); background: var(--panel); overflow-wrap: anywhere;
+}
+.note-search-source code { white-space: pre-wrap }
 .map-entry { display: flex; align-items: center; gap: .68rem }
 .map-glyph { display: inline-block; width: .9rem; height: .76rem; flex: none; border: 1px solid #a48760; border-radius: 1px; transform: rotate(-8deg) }
 .map-entry[aria-current] .map-glyph { border-color: var(--gold); background: #7d5a33 }
@@ -327,6 +352,14 @@ dialog .form-error:empty { display: none }
 #nick-dialog h1 { font-size: clamp(2rem, 7vw, 2.8rem); color: var(--gold) }
 .profile-colors { padding: .55rem .65rem; min-width: 0; border: 1px solid var(--line); border-radius: .6rem }
 .profile-colors legend { padding: 0 .25rem; font-weight: 650 }
+.profile-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem }
+.profile-option {
+  display: flex; align-items: center; gap: .5rem; min-height: 46px; padding: .45rem .5rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel);
+  cursor: pointer; overflow-wrap: anywhere;
+}
+.profile-option:has(input:checked) { border-color: var(--gold); background: #483521 }
+.profile-option input { flex: none; width: 1rem; height: 1rem; min-height: 0; margin: 0; accent-color: var(--gold) }
 .theme-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem }
 .theme-switch [aria-pressed="true"] { background: #483521; border-color: #b78c56; color: #f3d19b }
 .profile-swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(42px, 1fr)); gap: .3rem }

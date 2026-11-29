@@ -9,6 +9,7 @@ services:
       MAP_ROOT: /data/maps
       MAP_CONFIG: /config/maps.json
       PLAYER_CONFIG: /config/players.json
+      PROFILE_CONFIG: /config/profiles.json
     volumes:
       - type: bind
         source: ${PLAYER_DIR:?Set PLAYER_DIR in .env}

@@ -23,7 +23,9 @@ Na komputerze MG otwórz `http://localhost:3000`. Graczom podaj `http://<adres-I
 
 Każdy, kto może połączyć się z portem Atlasu, może edytować publiczne dane i wpisać dowolny nick. Udostępniaj port w zaufanej sieci lokalnej i unikaj przekierowywania go w routerze.
 
-W profilu przy nicku wybierzesz kolor z palety lub ustawisz własny. W tym samym miejscu przełączysz motyw **Jasny** lub **Ciemny**. Atlas zapamiętuje motyw i identyfikator profilu w przeglądarce dla tego adresu. Osobny profil przeglądarki, wyczyszczenie danych lub zmiana adresu będą wymagały ponownego ustawienia profilu.
+Przy pierwszym wejściu wybierz swój profil z listy. Po zmianie przeglądarki, urządzenia lub adresu Atlasu wybierz ten sam profil ponownie, żeby wrócić do swojego koloru i autorstwa zmian. Przez **Profil gracza** przy nicku możesz zmienić kolor lub przełączyć motyw **Jasny** i **Ciemny**. Kolor jest wspólny dla wszystkich urządzeń przypisanych do tego profilu. Motyw jest zapamiętywany przez przeglądarkę.
+
+Atlas zapisuje profile i wybory przeglądarek w `PLAYER_DIR/.atlas-players.json` na dysku hosta. Profile przetrwają zatrzymanie i ponowne utworzenie kontenera z tym samym katalogiem `PLAYER_DIR`. Plik `config/profiles.json` ustala listę przy pierwszym uruchomieniu wyboru profili.
 
 Na mapie wybierz **+ Dodaj**, aby wstawić pinezkę lub narysować kształt. Nowe zaznaczenie domyślnie używa koloru twojego profilu. Przyciskiem **Kolor rysowania** możesz wybrać inny kolor dla następnego zaznaczenia. W edycji użyj **Zmień kolor**. Zmiana opisu lub kształtu zachowuje kolor obiektu. Szczegóły zaznaczenia, **Historia mapy** i **Historia** w menu **⋯** notatki oznaczają autorów zmian kolorami ich profili. Atlas zapisuje ostatnie 40 zmian na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
 

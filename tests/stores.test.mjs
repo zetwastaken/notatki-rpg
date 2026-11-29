@@ -71,6 +71,33 @@ test('creating notes is exclusive and optional templates are private', async (t)
   assert.equal((await notes.list()).notes.length, 2)
 })
 
+test('note search finds public titles and precise body matches across Unicode forms', async (t) => {
+  const { root, players } = await vault(t)
+  const notes = notesStore(players, {
+    assetDirectories: ['Załączniki'],
+    templates: [{ id: 'report', title: 'Raport', source: '_templates/Raport.md' }],
+  })
+  const decomposed = 'RYGIEL ŁĄCZNOŚCI'.normalize('NFD')
+  await Promise.all([
+    writeFile(path.join(players, 'Rygiel Łączności.md'), ''),
+    writeFile(path.join(players, 'Publiczne', 'Raport.md'), `# Próba\r\nDwa: ${decomposed}, rygiel łączności.`),
+    writeFile(path.join(players, '_templates', 'Raport.md'), decomposed),
+    writeFile(path.join(players, 'Załączniki', 'Ukryty.md'), decomposed),
+    writeFile(path.join(root, 'Prywatne.md'), decomposed),
+  ])
+  await symlink(path.join(root, 'Prywatne.md'), path.join(players, 'Delegacja.md'))
+  const result = await notes.search('  rygiel lacznosci  ')
+  assert.equal(result.total, 2)
+  assert.deepEqual(result.notes.map(({ path }) => path), ['Rygiel Łączności.md', 'Publiczne/Raport.md'])
+  assert.deepEqual(result.notes[0].titleMatch, { from: 0, to: 'Rygiel Łączności'.length })
+  assert.deepEqual(result.notes[1].hits.map(({ line, column, term }) => ({ line, column, term })), [
+    { line: 1, column: 5, term: decomposed },
+    { line: 1, column: 7 + decomposed.length, term: 'rygiel łączności' },
+  ])
+  await writeFile(path.join(players, 'Publiczne', 'Raport.md'), 'Treść zmieniona przez Obsidian.')
+  assert.equal((await notes.search('rygiel')).total, 1)
+})
+
 test('players can create empty folders and nested notes only within the public tree', async (t) => {
   const { root, players } = await vault(t)
   const notes = notesStore(players, { assetDirectories: ['Załączniki'] })
@@ -206,6 +233,39 @@ test('browser profiles persist and note and map history track the actual player 
   assert.equal(amended.features[0].color, second.color)
   assert.deepEqual(amended.history[0].changes, ['Podpis'])
   assert.deepEqual((await store.mutate('katedra', 'create', id, operation, first)).history, amended.history)
+})
+
+test('a managed roster keeps existing identities, binds more browsers and saves one color per player', async (t) => {
+  const { players } = await vault(t)
+  const legacy = await profilesStore(players)
+  const zetDevice = randomUUID()
+  const duplicateDevice = randomUUID()
+  const merdelDevice = randomUUID()
+  const zet = await legacy.save(zetDevice, { name: 'Zet', color: '#93cc66' })
+  const duplicate = await legacy.save(duplicateDevice, { name: 'Zet', color: '#bed975' })
+  const merdel = await legacy.save(merdelDevice, { name: 'Merdel (Karol)', color: '#f69952' })
+  const managed = await profilesStore(players, [
+    { name: 'Zet', color: '#000000' },
+    { name: 'Merdel', previousNames: ['Merdel (Karol)'], color: '#000000' },
+    { name: 'Farn', color: '#5fdbe3' },
+  ])
+  assert.deepEqual(managed.choices().map(({ name }) => name), ['Zet', 'Merdel', 'Farn'])
+  assert.deepEqual(managed.list()[0], { ...zet, aliases: [duplicate.id] })
+  assert.deepEqual(managed.identify(zetDevice), zet)
+  assert.deepEqual(managed.identify(duplicateDevice), zet)
+  assert.deepEqual(managed.identify(merdelDevice), merdel)
+  const fresh = randomUUID()
+  assert.equal(managed.identify(fresh), null)
+  await assert.rejects(managed.save(fresh, { profileId: duplicate.id }), { status: 400 })
+  assert.deepEqual(await managed.save(fresh, { profileId: zet.id }), zet)
+  await assert.rejects(managed.save(fresh, { profileId: merdel.id }), { status: 409 })
+  const changed = { ...zet, color: '#9abced' }
+  assert.deepEqual(await managed.save(fresh, { color: '#9ABCED' }), changed)
+  assert.deepEqual(managed.identify(zetDevice), changed)
+  const restarted = await profilesStore(players)
+  assert.deepEqual(restarted.identify(fresh), changed)
+  assert.deepEqual(restarted.identify(duplicateDevice), changed)
+  assert.deepEqual(restarted.choices(), managed.choices())
 })
 
 test('map colors follow profiles by default and explicit colors survive unrelated edits', async (t) => {

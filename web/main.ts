@@ -1,7 +1,7 @@
 import './styles.css'
 import './dark-theme.css'
 import './note-editor.css'
-import { errorMessage, Reader, readStorage, request, select, toggle, writeStorage } from './common'
+import { errorMessage, Reader, readStorage, request, select, storedDeviceToken, toggle, writeStorage } from './common'
 import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
 import { profileDialog } from './profile'
@@ -15,7 +15,8 @@ const notesSection = select(app, '#notes')
 const mapsTab = select(app, '#tab-maps')
 const notesTab = select(app, '#tab-notes')
 const nickName = select(app, '#nick-name')
-const profileButton = select(app, '#nick-show')
+const profileButton = select<HTMLButtonElement>(app, '#nick-show')
+const profileDialogElement = select<HTMLDialogElement>(app, '#nick-dialog')
 const shortcuts = select<HTMLDialogElement>(app, '#shortcuts')
 const themeButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'))
 
@@ -59,10 +60,13 @@ app.addEventListener('keydown', (event) => {
   event.preventDefault()
 }, true)
 
-let player = readStorage<Player>('player')
+let player: Player | undefined
 let players: Player[] = []
+let profileChoices: Player[] | undefined = readStorage<boolean>('profile-roster') ? [] : undefined
 let profileVersion = 0
-const resolvePlayer = (actor: Player) => players.find(({ id }) => id === actor.id) ?? actor
+let restoringProfile = false
+let profileLookupFailed = false
+const resolvePlayer = (actor: Player) => players.find(({ id, aliases }) => id === actor.id || aliases?.includes(actor.id)) ?? actor
 let maps: MapsView | undefined
 let notes: NotesView | undefined
 let index = emptyIndex
@@ -87,7 +91,7 @@ async function refreshPlayers() {
   if (version !== profileVersion || received === players) return
   players = received
   const current = player && resolvePlayer(player)
-  if (player && current && (current.name !== player.name || current.color !== player.color)) remember(current)
+  if (player && current && (current.id !== player.id || current.name !== player.name || current.color !== player.color)) remember(current)
   maps?.refreshColors()
   notes?.refreshHistory()
 }
@@ -149,20 +153,66 @@ function begin() {
   window.setInterval(() => void refresh(), 2000)
 }
 
-const showProfile = profileDialog(app, () => player, (profile) => {
-  profileVersion++
-  players = [...players.filter(({ id }) => id !== profile.id), profile]
+function useProfile(profile: Player) {
+  players = [...players.filter(({ id }) => id !== profile.id), { ...players.find(({ id }) => id === profile.id), ...profile }]
   remember(profile)
   begin()
   maps?.refreshColors()
   notes?.refreshHistory()
+}
+
+const showProfile = profileDialog(app, () => player, () => profileChoices, (profile) => {
+  profileVersion++
+  useProfile(profile)
 })
+
+async function restoreProfile() {
+  if (player || restoringProfile) return
+  const version = profileVersion
+  const cached = storedDeviceToken() ? readStorage<Player>('player') : undefined
+  restoringProfile = true
+  profileButton.disabled = true
+  try {
+    const { profile, choices } = await request<{ profile: Player | null; choices?: Player[] }>('/api/profile', 'GET', undefined)
+    if (version !== profileVersion) return
+    profileChoices = choices
+    writeStorage('profile-roster', Boolean(choices))
+    if (profileLookupFailed && !storageProblem) warning.hidden = true
+    profileLookupFailed = false
+    if (profile) {
+      profileDialogElement.close()
+      useProfile(profile)
+    } else {
+      writeStorage('player', undefined)
+      showProfile()
+    }
+  } catch {
+    if (version !== profileVersion) return
+    if (cached) useProfile(cached)
+    else {
+      profileLookupFailed = true
+      warning.textContent = 'Nie udało się wczytać profilu. Otwórz „Profil gracza”, aby spróbować ponownie.'
+      warning.hidden = false
+    }
+  } finally {
+    restoringProfile = false
+    profileButton.disabled = false
+  }
+}
+
 mapsTab.onclick = () => show('maps')
 notesTab.onclick = () => show('notes')
-profileButton.onclick = showProfile
+profileButton.onclick = () => player ? showProfile() : void restoreProfile()
 select(app, '#shortcuts-open').onclick = () => shortcuts.showModal()
 select(app, '#shortcuts-close').onclick = () => shortcuts.close()
 for (const name of ['online', 'pageshow', 'focus']) window.addEventListener(name, () => void refresh())
+window.addEventListener('online', () => { if (profileLookupFailed) void restoreProfile() })
+window.addEventListener('storage', (event) => {
+  if (event.key === 'atlas.player' && event.newValue) {
+    if (player) void refresh()
+    else void restoreProfile()
+  }
+})
 document.addEventListener('visibilitychange', () => void refresh())
 window.addEventListener('atlas:storage-error', () => {
   storageProblem = true
@@ -185,15 +235,4 @@ function updateViewport() {
 window.visualViewport?.addEventListener('resize', updateViewport)
 window.addEventListener('resize', updateViewport)
 updateViewport()
-if (player && readStorage('device')) {
-  remember(player)
-  begin()
-} else if (readStorage('device')) {
-  player = undefined
-  void request<{ profile: Player | null }>('/api/profile', 'GET', undefined).then(({ profile }) => {
-    if (profile) {
-      remember(profile)
-      begin()
-    } else showProfile()
-  }).catch(showProfile)
-} else showProfile()
+void restoreProfile()

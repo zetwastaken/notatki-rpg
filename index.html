@@ -104,7 +104,10 @@
       <section id="notes" class="workspace" aria-label="Notatki" hidden>
         <aside class="sidebar" id="notes-panel">
           <div class="sidebar-heading"><h2>Katalog notatek</h2><button id="notes-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
-          <label class="search-label"><span class="sr-only">Szukaj po nazwie</span><input id="note-search" type="search" placeholder="Szukaj po nazwie"></label>
+          <div class="note-search-field">
+            <label><span class="sr-only">Szukaj w notatkach</span><input id="note-search" type="search" placeholder="Szukaj w notatkach" maxlength="160" autocomplete="off" enterkeyhint="search" aria-controls="note-search-results"></label>
+            <button type="button" id="note-search-clear" class="quiet" aria-label="Wyczyść wyszukiwanie" hidden>×</button>
+          </div>
           <div class="catalog-actions">
             <button type="button" id="create-open" class="accent">＋ Nowa notatka</button>
             <details class="more-actions">
@@ -116,6 +119,10 @@
             </details>
           </div>
           <div id="notes-list" class="catalog"></div>
+          <div id="note-search-results" class="catalog" hidden>
+            <p id="note-search-status" class="muted" role="status"></p>
+            <div id="note-search-list"></div>
+          </div>
         </aside>
         <div class="work-area notes-area">
           <div class="work-heading">
@@ -209,7 +216,11 @@
       <form>
         <span class="brand-mark gate-mark" aria-hidden="true">✧</span>
         <h1 id="nick-title">Atlas Opacus</h1>
-        <label>Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
+        <label id="profile-nick-field">Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
+        <fieldset id="profile-roster" class="profile-colors" hidden>
+          <legend>Wybierz profil</legend>
+          <div id="profile-choices" class="profile-choices"></div>
+        </fieldset>
         <fieldset class="profile-colors">
           <legend>Motyw</legend>
           <div class="theme-switch">
@@ -217,7 +228,7 @@
             <button type="button" data-theme-choice="dark" aria-pressed="false">Ciemny</button>
           </div>
         </fieldset>
-        <fieldset class="profile-colors">
+        <fieldset id="profile-color-field" class="profile-colors">
           <legend>Twój kolor</legend>
           <div id="profile-swatches" class="profile-swatches"></div>
           <label class="custom-color">Własny kolor<input type="color" id="profile-color"></label>

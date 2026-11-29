@@ -1,3 +1,5 @@
+import { deviceId } from '../shared/device.mjs'
+
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const el = document.createElement(tag)
   el.className = className
@@ -52,8 +54,15 @@ export function uuid() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-let browserToken = readStorage<string>('device')
+export function storedDeviceToken() {
+  const token = readStorage<unknown>('device')
+  return typeof token === 'string' && deviceId.test(token) ? token : undefined
+}
+
+let browserToken = storedDeviceToken()
 function deviceToken() {
+  // Another tab may have opened or joined the Atlas since this tab loaded.
+  browserToken = storedDeviceToken() ?? browserToken
   if (!browserToken) {
     browserToken = uuid()
     writeStorage('device', browserToken)
@@ -84,9 +93,10 @@ export class Reader<T> {
 
   invalidate() { this.tag = null }
 
-  async get(): Promise<T> {
+  async get(signal?: AbortSignal): Promise<T> {
+    const timeout = AbortSignal.timeout(8000)
     const response = await fetch(this.url, {
-      headers: this.tag ? { 'If-None-Match': this.tag } : {}, signal: AbortSignal.timeout(8000),
+      headers: this.tag ? { 'If-None-Match': this.tag } : {}, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
     if (response.status === 304 && this.value !== undefined) return this.value
     if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => ({})))

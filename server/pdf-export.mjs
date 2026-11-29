@@ -246,8 +246,11 @@ export function knowledgeExport(notes, maps, profiles) {
         resources[`mapa-${i + 1}`] = await resource({ ...await maps.image(map.id), type: 'image/png' })
         allMaps.push({ ...map, features, layers })
       }
-      const { html, images, usedIcons } = formatExport(index, saved, allMaps,
-        new Map(profiles.list().map((player) => [player.id, player])), origin, date, css)
+      const currentPlayers = new Map()
+      for (const player of profiles.list()) {
+        for (const id of [player.id, ...(player.aliases ?? [])]) currentPlayers.set(id, player)
+      }
+      const { html, images, usedIcons } = formatExport(index, saved, allMaps, currentPlayers, origin, date, css)
       for (const [path, image] of images) {
         signal.throwIfAborted()
         resources[image.id] = await resource(await notes.asset(path))

@@ -12,10 +12,16 @@ export function splitFrontmatter(source) {
   return { prefix: '', yaml: '', body: source.replace(/^\uFEFF/u, '') }
 }
 
-function wikiLink(raw, env, embed) {
-  const { path, index } = env
+export function wikiLinkParts(raw) {
   const [destination, ...parts] = raw.split('|')
   const display = parts.join('|').trim()
+  const label = display || (destination.startsWith('#') ? destination.slice(1) : destination)
+  return { destination, display, label }
+}
+
+function wikiLink(raw, env, embed) {
+  const { path, index } = env
+  const { destination, display, label } = wikiLinkParts(raw)
   const options = { wiki: true, vaultPrefix: index.vaultPrefix }
   const target = resolveLink(destination.trim(), path, index.notes, options)
   const attachment = target ? undefined : resolveLink(destination.trim(), path, index.assets, { ...options, note: false })
@@ -27,7 +33,6 @@ function wikiLink(raw, env, embed) {
       return image(env, attachment.path, size ? attachment.path.split('/').at(-1) : display || destination, width)
     }
   }
-  const label = display || (destination.startsWith('#') ? destination.slice(1) : destination)
   if (env.portable && (target || attachment)) {
     const link = target ? env.portable.note(target) : env.portable.asset(attachment.path)
     return `<a href="${escape(link.href)}">${embed && target ? 'Osadzenie: ' : ''}${escape(label)}</a>${linkHint(link.hint)}`
@@ -131,6 +136,7 @@ md.core.ruler.after('inline', 'public_notes', (state) => {
   const quotes = []
   const headingCounts = new Map()
   for (const [i, token] of tokens.entries()) {
+    if (env.sourceMap && token.map && token.tag) token.attrSet('data-note-lines', token.map.join(':'))
     if (token.type === 'blockquote_open') {
       const inline = tokens[i + 2]
       const match = inline?.type === 'inline' && /^\[!([\w-]+)\][+-]?[ \t]*([^\n]*)(?:\n|$)/u.exec(inline.content)

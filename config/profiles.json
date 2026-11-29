@@ -1,0 +1,11 @@
+{
+  "players": [
+    {"name": "Zet", "color": "#93cc66"},
+    {"name": "Merdel", "previousNames": ["Merdel (Karol)"], "color": "#f69952"},
+    {"name": "Draco", "color": "#ffaf75"},
+    {"name": "Flame", "color": "#ff0505"},
+    {"name": "Nerva", "color": "#6ea900"},
+    {"name": "Farn", "color": "#5fdbe3"},
+    {"name": "Warn", "color": "#c998f0"}
+  ]
+}

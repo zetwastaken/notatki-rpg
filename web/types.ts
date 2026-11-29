@@ -1,5 +1,5 @@
 export type Note = { path: string; text: string; revision: string }
-export type Player = { id: string; name: string; color: string }
+export type Player = { id: string; name: string; color: string; aliases?: string[] }
 export type Change = { id: string; at: string; actor: Player; action: 'create' | 'update' | 'delete' }
 export type NoteChange = Change & {
   lines: { sign: '+' | '−'; line: number; text: string }[]

@@ -86,6 +86,60 @@ test('players create shared folders and put notes in a subfolder', async ({ page
   } finally { await other.close() }
 })
 
+test('note search opens the exact occurrence in long notes and handles Markdown-only matches', async ({ page }) => {
+  const suffix = randomUUID().slice(0, 7)
+  const name = `Odprawa ${suffix}`
+  const titleMatch = `Rygiel ${suffix}`
+  const titleFile = await page.request.post('/api/notes', { data: { name: titleMatch } })
+  const created = await page.request.post('/api/notes', { data: { name, folder: 'Miejsca' } })
+  expect(titleFile.ok() && created.ok()).toBe(true)
+  const file = await created.json()
+  const saved = await page.request.put(`/api/notes/file?path=${encodeURIComponent(file.path)}`, { data: {
+    baseRevision: file.revision,
+    text: `---\r\naliases: [Łączność ${suffix}]\r\n---\r\n\r\n# ${name}\r\n\r\n`
+      + 'Treść raportu.\r\n\r\n'.repeat(50)
+      + 'Pierwszy **Rygiel** oraz drugi rygiel *końcowy*. [[Katedra|Brama]] `A1`.\r\n\r\nZakończenie.',
+  } })
+  expect(saved.ok()).toBe(true)
+  await enter(page, 'Kronikarz')
+  await catalog(page)
+  const input = page.getByRole('searchbox', { name: 'Szukaj w notatkach' })
+  const results = page.locator('#note-search-results')
+  const report = results.locator('.note-search-group').filter({ hasText: name })
+  const preview = page.locator('#note-preview')
+  await input.fill('RYGIEL')
+  await expect(report).toContainText('Miejsca')
+  await expect(report.locator('.note-search-hit')).toHaveCount(2)
+  const firstHit = report.locator('.note-search-hit').first()
+  await expect(firstHit.locator('strong mark')).toHaveText('Rygiel')
+  await expect(firstHit.locator('em')).toHaveText('końcowy')
+  await expect(firstHit.locator('.note-search-link')).toHaveText('Brama')
+  await expect(firstHit.locator('code')).toHaveText('A1')
+  await expect(firstHit.locator('a')).toHaveCount(0)
+  await expect(firstHit).toHaveText('Pierwszy Rygiel oraz drugi rygiel końcowy. Brama A1.')
+  await report.locator('.note-search-hit').nth(1).click()
+  await expect(page.locator('#note-title')).toHaveText(name)
+  await expect(preview.locator('mark.note-search-mark')).toHaveText('rygiel')
+  await expect(preview.locator('p:has(mark.note-search-mark)')).toHaveText('Pierwszy Rygiel oraz drugi rygiel końcowy. Brama A1.')
+  await expect.poll(() => preview.evaluate((pane) => pane.scrollTop)).toBeGreaterThan(400)
+
+  await catalog(page)
+  await input.fill(`lacznosc ${suffix}`)
+  await report.locator('.note-search-hit').click()
+  await expect(preview.locator('.note-search-source')).toContainText('Markdown · wiersz 2')
+  await expect(preview.locator('mark.note-search-mark')).toHaveText(`Łączność ${suffix}`)
+
+  await catalog(page)
+  await input.fill(titleMatch)
+  await input.press('Enter')
+  await expect(page.locator('#note-title mark.note-search-mark')).toHaveText(titleMatch)
+  await catalog(page)
+  await input.fill(`brak ${suffix}`)
+  await expect(results.getByRole('status')).toHaveText('Brak wyników.')
+  await page.getByRole('button', { name: 'Wyczyść wyszukiwanie' }).click()
+  await expect(page.locator('#notes-list')).toBeVisible()
+})
+
 test('Markdown preview and editor work in portrait and landscape across two sessions', async ({ page, browser, baseURL }, info) => {
   const other = await browser.newContext({ baseURL })
   try {
@@ -731,6 +785,42 @@ test('confirmed note deletion removes the shared note and preserves the other pl
     await catalog(second)
     await expect(second.locator('#notes-list section')).toContainText(name)
   } finally { await other.close() }
+})
+
+test('the same browser restores the last saved profile across tabs and stale local copies', async ({ page }) => {
+  const second = await page.context().newPage()
+  const currentProfile = (tab: Page) => tab.evaluate(() => ({
+    device: JSON.parse(localStorage.getItem('atlas.device') ?? 'null'),
+    player: JSON.parse(localStorage.getItem('atlas.player') ?? 'null'),
+  }))
+  try {
+    await second.goto('/')
+    await expect(second.getByLabel('Twój nick')).toBeVisible()
+    await enter(page, 'Irena')
+    await expect(second.locator('#nick-name')).toHaveText('Irena')
+    const original = await currentProfile(page)
+    expect(original.device).toBeTruthy()
+    expect(await currentProfile(second)).toEqual(original)
+
+    await page.getByRole('button', { name: 'Profil gracza' }).click()
+    await page.getByLabel('Twój nick').fill('Irka')
+    await page.locator('#profile-color').fill('#5fdbe3')
+    await page.getByRole('button', { name: 'Zapisz profil' }).click()
+    await second.bringToFront()
+    await expect(second.locator('#nick-name')).toHaveText('Irka')
+    await expect(second.locator('#nick-show .profile-dot')).toHaveCSS('background-color', 'rgb(95, 219, 227)')
+    const saved = { device: original.device, player: { id: original.player.id, name: 'Irka', color: '#5fdbe3' } }
+    expect(await currentProfile(second)).toEqual(saved)
+
+    await second.evaluate(() => localStorage.setItem('atlas.player', JSON.stringify({
+      id: '5a68b295-07d7-4545-bacb-137f82a0afeb', name: 'Inny profil', color: '#000000',
+    })))
+    await second.reload()
+    await expect(second.locator('#nick-name')).toHaveText('Irka')
+    await expect(second.getByLabel('Twój nick')).toBeHidden()
+    await expect(second.locator('#nick-show .profile-dot')).toHaveCSS('background-color', 'rgb(95, 219, 227)')
+    expect(await currentProfile(second)).toEqual(saved)
+  } finally { await second.close() }
 })
 
 test('player colors preview, restore and identify changes across browsers', async ({ page, browser, baseURL }, info) => {

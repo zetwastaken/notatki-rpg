@@ -8,7 +8,7 @@ import {
   ApiError, button, element, errorMessage, noteName, noteUrl, readStorage, Reader, request,
   select, sortPolish, storedKeys, uuid, writeStorage,
 } from './common'
-import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
+import { notePreview, revealNoteSearch, scrollToFragment, splitFrontmatter } from './markdown'
 import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
 import { noteTools } from './note-tools'
 import { pdfExport } from './pdf-export'
@@ -16,6 +16,7 @@ import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-auth
 import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
 import { mobileSidebar } from './sidebar'
+import { noteSearch, type SearchTarget } from './note-search'
 import type { Note, NoteChange, NoteIndex, Player } from './types'
 
 export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
@@ -63,7 +64,7 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
 export class NotesView {
   private readonly list: HTMLElement
   private readonly showList: ReturnType<typeof mobileSidebar>
-  private readonly search: HTMLInputElement
+  private readonly search: ReturnType<typeof noteSearch>
   private readonly title: HTMLElement
   private readonly message: HTMLElement
   private readonly status: HTMLElement
@@ -96,11 +97,13 @@ export class NotesView {
   private notice = ''
   private previewKey?: { text: string; index: NoteIndex; path: string }
   private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string; missingDraft?: boolean }
+  private navigation = 0
+  private highlightedSearch = false
 
   constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>, private resolvePlayer: (player: Player) => Player) {
     this.list = select(root, '#notes-list')
     this.showList = mobileSidebar(root, 'notes')
-    this.search = select(root, '#note-search')
+    this.search = noteSearch(root, (path, target) => void this.open(path, '', undefined, target))
     this.title = select(root, '#note-title')
     this.message = select(root, '#note-message')
     this.status = select(root, '#note-status')
@@ -117,7 +120,6 @@ export class NotesView {
     this.historyDialog = select(root, '#note-history')
     this.authorship = new NoteAuthorship(root, resolvePlayer, (id) => this.openHistory(id))
     this.createDialog = select(root, '#create-note')
-    this.search.addEventListener('input', () => this.renderList())
     select(root, '#create-open').addEventListener('click', () => this.create('note'))
     select(root, '#create-folder-open').addEventListener('click', () => this.create('folder'))
     pdfExport(root, () => this.hasPending())
@@ -158,6 +160,7 @@ export class NotesView {
 
   setIndex(index: NoteIndex, revealFolder?: string) {
     if (this.index === index) return
+    if (index.notes.join('\n') !== this.index.notes.join('\n')) this.search.refresh()
     this.index = index
     this.renderList(revealFolder)
     this.render()
@@ -166,11 +169,7 @@ export class NotesView {
   hasPending() { return [...this.states.values()].some((state) => state.draft || state.busy) }
 
   private renderList(revealFolder?: string) {
-    const filter = this.search.value.trim().normalize('NFC').toLowerCase()
-    const notes = this.index.notes.filter((path) => noteName(path).toLowerCase().includes(filter))
-    const folders = filter
-      ? this.index.directories.filter((dir) => notes.some((path) => path.startsWith(dir + '/')))
-      : this.index.directories
+    const { notes, directories: folders } = this.index
     const groups = new Map<string, string[]>()
     for (const path of notes) {
       const parent = path.split('/').slice(0, -1).join('/')
@@ -188,7 +187,7 @@ export class NotesView {
       for (const folder of folders.filter((path) => path.split('/').slice(0, -1).join('/') === dir).sort(sortPolish)) {
         const details = element('details', 'folder')
         details.dataset.folder = folder
-        details.open = Boolean(filter) || opened.has(folder) || Boolean(this.state?.path.startsWith(folder + '/'))
+        details.open = opened.has(folder) || Boolean(this.state?.path.startsWith(folder + '/'))
           || revealFolder === folder || Boolean(revealFolder?.startsWith(folder + '/'))
         const summary = element('summary', '', folder.split('/').at(-1))
         details.append(summary)
@@ -198,12 +197,11 @@ export class NotesView {
       }
     }
     this.list.replaceChildren()
-    if (!notes.length && (filter || !folders.length)) {
-      this.list.append(element('p', 'muted', filter ? 'Brak pasujących notatek.' : 'Tu pojawią się wspólne notatki.'))
+    if (!notes.length && !folders.length) {
+      this.list.append(element('p', 'muted', 'Tu pojawią się wspólne notatki.'))
     }
     draw(this.list, '')
-    const missingDrafts = [...draftPaths()].filter((path) => !this.index.notes.includes(path)
-      && noteName(path).toLowerCase().includes(filter)).sort(sortPolish)
+    const missingDrafts = [...draftPaths()].filter((path) => !notes.includes(path)).sort(sortPolish)
     if (missingDrafts.length) {
       const local = element('section', 'catalog')
       local.append(element('h3', 'muted', 'Szkice lokalne'))
@@ -214,21 +212,28 @@ export class NotesView {
     }
   }
 
-  async open(path: string, fragment = '', initial?: Note) {
+  async open(path: string, fragment = '', initial?: Note, target?: SearchTarget) {
+    const navigation = ++this.navigation
     this.showList(false)
     this.notice = ''
     this.fragment = fragment
-    if (path === this.state?.path && !initial) {
+    if (this.highlightedSearch) {
+      this.highlightedSearch = false
+      this.previewKey = undefined
+    }
+    if (path === this.state?.path && !initial && !target) {
       this.mode(false)
       return
     }
-    if (this.state?.draft && !this.state.composing) void this.save(this.state)
-    this.editor?.destroy()
-    this.editor = undefined
+    if (path !== this.state?.path || initial) {
+      if (this.state?.draft && !this.state.composing) void this.save(this.state)
+      this.editor?.destroy()
+      this.editor = undefined
+      this.previewKey = undefined
+      select(this.root, '#merge-reference').replaceChildren()
+    } else this.tools.close()
     this.editing = false
-    this.previewKey = undefined
     this.preview.scrollTop = 0
-    select(this.root, '#merge-reference').replaceChildren()
     let state = this.states.get(path)
     if (!state) {
       const draft = readStorage<Draft>(draftKey(path))
@@ -242,11 +247,26 @@ export class NotesView {
     }
     if (initial) state.server = initial
     this.state = state
-    this.editing = Boolean(state.draft)
+    this.editing = Boolean(state.draft && !target)
     writeStorage('last-note', path)
     this.renderList()
     this.render()
     await this.poll()
+    if (target && this.navigation === navigation && this.state === state && !this.editing) {
+      const text = state.draft?.text ?? state.server?.text
+      if (text !== undefined) {
+        const mark = revealNoteSearch(this.preview, this.title, text, target)
+        if (mark) {
+          this.highlightedSearch = true
+          mark.tabIndex = -1
+          mark.focus({ preventScroll: true })
+          mark.scrollIntoView({ block: 'center', inline: 'nearest' })
+        } else {
+          this.notice = 'Trafienie zmieniło się. Uruchom wyszukiwanie ponownie.'
+          this.renderStatus()
+        }
+      }
+    }
     if (state.draft && !state.conflict && !state.composing) void this.save(state)
   }
 
@@ -517,7 +537,7 @@ export class NotesView {
     const state = this.state
     const problem = state?.mutationProblem ?? state?.problem
     const status = state?.conflict ? 'Konflikt' : state?.busy === 'delete' ? 'Przenoszenie do kosza…' : state?.busy ? 'Zapisywanie…' : problem
-      ?? (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : this.notice)
+      ?? (this.notice || (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : ''))
     this.status.textContent = status
     this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
     this.saveButton.hidden = !state?.draft
@@ -600,7 +620,8 @@ export class NotesView {
   private render() {
     const state = this.state
     this.renderStatus()
-    this.title.textContent = state ? noteName(state.path) : 'Notatki graczy'
+    const title = state ? noteName(state.path) : 'Notatki graczy'
+    if (!this.highlightedSearch || this.title.textContent !== title) this.title.textContent = title
     const ready = Boolean(state?.server || state?.draft)
     this.editButton.disabled = !ready || state?.busy === 'delete'
     this.previewButton.disabled = !ready
@@ -679,7 +700,7 @@ export class NotesView {
         if (isFolder) {
           const created = await request<{ path: string }>('/api/notes/folders', 'POST', payload)
           this.createDialog.close()
-          this.search.value = ''
+          this.search.clear()
           const directories = [...new Set([...this.index.directories, created.path])]
           this.setIndex({ ...this.index, directories }, created.path)
           this.showList(true)

@@ -36,12 +36,12 @@ async function stream(req, res, handle, type, key, size) {
   }
 }
 
-export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, dist }) {
+export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, profileChoices, dist }) {
   const [players, mapsPath] = await Promise.all([
     checkedRoot(playerRoot, 'PLAYER_ROOT'), checkedRoot(mapRoot, 'MAP_ROOT'),
   ])
   const notes = notesStore(players, playerConfig)
-  const profiles = await profilesStore(players)
+  const profiles = await profilesStore(players, profileChoices)
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
@@ -64,7 +64,9 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
   app.get('/api/players', (req, res) => json(req, res, profiles.list()))
-  app.get('/api/profile', (req, res) => res.set('Cache-Control', 'no-store').json({ profile: actor(req) }))
+  app.get('/api/profile', (req, res) => res.set('Cache-Control', 'no-store').json({
+    profile: actor(req), choices: profiles.choices?.(),
+  }))
   app.put('/api/profile', async (req, res) => res.set('Cache-Control', 'no-store').json(await profiles.save(device(req), req.body)))
   app.get('/api/maps', async (req, res) => json(req, res, await maps.list()))
   app.get('/api/maps/:id/image', async (req, res) => {
@@ -85,6 +87,16 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body, actor(req)))
   })
   app.get('/api/notes', async (req, res) => json(req, res, await notes.list()))
+  app.get('/api/notes/search', async (req, res) => {
+    const abort = new AbortController()
+    res.once('close', () => abort.abort())
+    try {
+      const results = await notes.search(req.query.q, abort.signal)
+      if (!abort.signal.aborted) res.set('Cache-Control', 'no-store').json(results)
+    } catch (error) {
+      if (!abort.signal.aborted) throw error
+    }
+  })
   app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
   app.get('/api/notes/history', async (req, res) => json(req, res, await notes.activity(req.query.path)))
   app.get('/api/notes/authors', async (req, res) => json(req, res, await notes.authors(req.query.path)))

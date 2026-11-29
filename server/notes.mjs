@@ -1,6 +1,8 @@
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { noteHistory } from './history.mjs'
+import { formatSearchHits } from './note-search-preview.mjs'
+import { foldSearch, searchExcerpt, searchRanges, sourceLines } from '../shared/note-search.mjs'
 import {
   atomicWrite, HttpError, inDirectory, invalid, locate, missing, NOTE_LIMIT,
   openFile, readLimited, relativePath, revision, serialQueue,
@@ -79,7 +81,7 @@ export function notesStore(root, config = {}) {
     return { mode, note: { path: name, text: noteText(bytes), revision: revision(bytes) } }
   }
 
-  async function list() {
+  async function list({ includeAssets = true } = {}) {
     const notes = []
     const directories = []
     const assets = []
@@ -116,7 +118,7 @@ export function notesStore(root, config = {}) {
       }
     }
     await walk(root)
-    for (const dir of assetDirs) {
+    for (const dir of includeAssets ? assetDirs : []) {
       const directory = await locate(root, dir, 'directory').catch((error) => {
         if (error.status !== 404) throw error
       })
@@ -187,6 +189,43 @@ export function notesStore(root, config = {}) {
   async function get(value) {
     const name = noteName(value)
     return write(`note:${normalizedCase(name)}`, () => loadNote(name))
+  }
+
+  async function search(value, signal) {
+    if (typeof value !== 'string' || value.length > 160) throw invalid('Wpisz do 160 znaków.')
+    const needle = foldSearch(value.trim())
+    if (!needle) return { notes: [], total: 0 }
+    const index = await list({ includeAssets: false })
+    const { notes } = index
+    const found = []
+    for (let offset = 0; offset < notes.length; offset += 8) {
+      signal?.throwIfAborted()
+      const batch = await Promise.all(notes.slice(offset, offset + 8).map(async (name) => {
+        const title = path.posix.basename(name).replace(/\.md$/iu, '')
+        const titleMatch = searchRanges(title, needle).next().value
+        const file = await get(name).catch((error) => {
+          if (![404, 409, 413, 422].includes(error.status)) throw error
+        })
+        const hits = []
+        let count = 0
+        if (file) {
+          for (const [line, text] of sourceLines(file.text).entries()) {
+            for (const range of searchRanges(text, needle)) {
+              if (hits.length < 30) hits.push({ line, column: range.from, ...searchExcerpt(text, range) })
+              count++
+            }
+          }
+          formatSearchHits(file, index, needle, hits)
+        }
+        if (titleMatch || count) return {
+          path: name, titleMatch, hits, count,
+          rank: foldSearch(title) === needle ? 0 : titleMatch ? 1 : 2,
+        }
+      }))
+      found.push(...batch.filter(Boolean))
+    }
+    found.sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path, 'pl', { numeric: true }))
+    return { notes: found.slice(0, 80).map(({ rank, ...match }) => match), total: found.length }
   }
 
   async function update(value, body, actor) {
@@ -269,5 +308,5 @@ export function notesStore(root, config = {}) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, create, createFolder, get, update, remove, activity, authors, asset }
+  return { list, search, create, createFolder, get, update, remove, activity, authors, asset }
 }
