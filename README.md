@@ -70,3 +70,7 @@ Playwright domyślnie uruchamia serwer z tymczasowym vaultem. Do testów osobnej
 4. Otwórz `.atlas-test/vault` jako osobny vault Obsidiana. Zmień testową notatkę w aplikacji i odczytaj ją w Obsidianie. Zmień osobną linię w Obsidianie i odczytaj ją w aplikacji. Powtórz z uzgodnioną próbką publicznych notatek przed włączeniem zapisu do vaulta kampanii.
 
 Emulacja pokrywa układ, tapnięcia, rysowanie, edycję i synchronizację. Gesty na rzeczywistym ekranie, klawiatura systemowa, zachowanie po uśpieniu oraz połączenie z drugiego urządzenia wymagają osobnego odbioru.
+
+## Licencja
+
+Projekt jest udostępniany na [licencji MIT](LICENSE). Biblioteki zewnętrzne i materiały kampanii podlegają swoim licencjom.
