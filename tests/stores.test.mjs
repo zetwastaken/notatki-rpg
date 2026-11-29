@@ -12,7 +12,7 @@ import { resolveLink } from '../shared/links.mjs'
 import { fixturePng } from '../scripts/fixtures.mjs'
 
 async function vault(t) {
-  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'opacus-unit-')))
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'notatki-rpg-unit-')))
   t.after(() => rm(root, { recursive: true, force: true }))
   const players = path.join(root, 'players')
   const maps = path.join(root, 'maps')
@@ -489,22 +489,22 @@ test('wikilinks, relative links, Unicode, anchors and ambiguity respect the publ
 })
 
 test('vault-relative links resolve from the configured public root and preserve heading fragments', () => {
-  const files = ['Opacus.md', 'Frakcje/Opacus.md', 'Frakcje/Arbitratorzy.md', 'Prywatne.md']
-  const from = 'Frakcje/Arbitratorzy.md'
+  const files = ['Miasto.md', 'Frakcje/Miasto.md', 'Frakcje/Straż Miejska.md', 'Prywatne.md']
+  const from = 'Frakcje/Straż Miejska.md'
   const vaultPrefix = 'Notatki graczy'
   const wiki = { wiki: true, vaultPrefix }
-  assert.deepEqual(resolveLink('Notatki graczy/Opacus#Centralne Miasto', from, files, wiki), {
-    path: 'Opacus.md', fragment: 'Centralne Miasto',
+  assert.deepEqual(resolveLink('Notatki graczy/Miasto#Centralne Miasto', from, files, wiki), {
+    path: 'Miasto.md', fragment: 'Centralne Miasto',
   })
-  assert.deepEqual(resolveLink('NOTATKI GRACZY/Opacus#Wiszące Slumsy', from, files, wiki), {
-    path: 'Opacus.md', fragment: 'Wiszące Slumsy',
+  assert.deepEqual(resolveLink('NOTATKI GRACZY/Miasto#Wiszące Slumsy', from, files, wiki), {
+    path: 'Miasto.md', fragment: 'Wiszące Slumsy',
   })
-  assert.deepEqual(resolveLink('Notatki%20graczy/Opacus.md#Wisz%C4%85ce%20Slumsy', from, files, { vaultPrefix }), {
-    path: 'Opacus.md', fragment: 'Wiszące Slumsy',
+  assert.deepEqual(resolveLink('Notatki%20graczy/Miasto.md#Wisz%C4%85ce%20Slumsy', from, files, { vaultPrefix }), {
+    path: 'Miasto.md', fragment: 'Wiszące Slumsy',
   })
-  assert.deepEqual(resolveLink('Opacus#Wejście', from, files, wiki), { path: 'Frakcje/Opacus.md', fragment: 'Wejście' })
+  assert.deepEqual(resolveLink('Miasto#Wejście', from, files, wiki), { path: 'Frakcje/Miasto.md', fragment: 'Wejście' })
   assert.equal(resolveLink('Notatki graczy/../Prywatne', from, files, wiki), undefined)
-  assert.equal(resolveLink('Prywatne/Opacus', from, files, wiki), undefined)
+  assert.equal(resolveLink('Prywatne/Miasto', from, files, wiki), undefined)
   assert.equal(resolveLink('Notatki graczy/Tajne', from, files, wiki), undefined)
-  assert.equal(resolveLink('Notatki graczy/Opacus', from, files, { wiki: true }), undefined)
+  assert.equal(resolveLink('Notatki graczy/Miasto', from, files, { wiki: true }), undefined)
 })

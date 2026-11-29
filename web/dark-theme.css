@@ -13,9 +13,7 @@
 }
 
 :root[data-theme="dark"] .map-stage {
-  background-image:
-    linear-gradient(130deg, #15120fe8, #1b1712a8 50%, #15120fec),
-    url("./assets/opacus.jpg");
+  background-image: radial-gradient(ellipse at 50% 35%, #29221c, #15120f 85%);
 }
 
 :root[data-theme="dark"] .note-preview {
@@ -29,8 +27,8 @@
   color-scheme: dark;
   background-color: #251e18;
   background-image:
-    linear-gradient(90deg, #241d18 12%, #272018f9 55%, #2b2119e7),
-    url("./assets/opacus.jpg");
+    radial-gradient(ellipse at top right, #64433124, transparent 66%),
+    linear-gradient(90deg, #241d18 12%, #272018 55%, #2b2119);
   box-shadow: inset 0 1px #674e36;
 }
 

@@ -47,12 +47,12 @@ export function fixturePng(width, height, variant = 0) {
 }
 
 const sample = [
-  '---', 'tags:', '  - opacus', '  - wyprawa', 'aliases: [Punkt odprawy]', '---', '',
+  '---', 'tags:', '  - kampania', '  - wyprawa', 'aliases: [Punkt odprawy]', '---', '',
   '# Dziennik wyprawy', '',
   '> [!note] Odprawa', '> Spotykamy się na Platformie.', '',
   'Sprawdź [[Miejsca/Katedra#Wejście|wejście do Katedry]] oraz [[Brakująca notatka]].', '',
   'Zobacz też [[Notatki graczy/Miejsca/Katedra#Taras|taras Katedry]].', '',
-  '==Zanotuj drogę powrotną==. #opacus %%Notatka tylko w źródle%%', '',
+  '==Zanotuj drogę powrotną==. #kampania %%Notatka tylko w źródle%%', '',
   '- [x] Odprawa', '- [ ] Znaleźć bezpieczną trasę', '',
   '| Miejsce | Stan |', '| --- | --- |', '| Katedra | Obserwacja |', '',
   '![[Załączniki/Szkic.png|160x120]]', '', '![[Miejsca/Katedra#Wejście]]', '',

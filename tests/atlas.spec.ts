@@ -246,7 +246,7 @@ test('PDF export can retry and download from the note catalog', async ({ page },
     if (process.env.ATLAS_E2E_PDF === 'real') return route.continue()
     await route.fulfill({
       contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n',
-      headers: { 'Content-Disposition': 'attachment; filename="notatki-dark-heresy-2-2026-11-29.pdf"' },
+      headers: { 'Content-Disposition': 'attachment; filename="notatki-rpg-2026-11-29.pdf"' },
     })
   })
   const menu = page.locator('.catalog-actions summary')
@@ -256,7 +256,7 @@ test('PDF export can retry and download from the note catalog', async ({ page },
   await expect(dialog.getByRole('status')).toHaveText('Błąd próbny eksportu.')
   await dialog.getByRole('button', { name: 'Spróbuj ponownie' }).click()
   const download = dialog.getByRole('link', { name: 'Pobierz PDF' })
-  await expect(download).toHaveAttribute('download', /^notatki-dark-heresy-2-\d{4}-\d{2}-\d{2}\.pdf$/u)
+  await expect(download).toHaveAttribute('download', /^notatki-rpg-\d{4}-\d{2}-\d{2}\.pdf$/u)
   const file = page.waitForEvent('download')
   if (info.project.name === 'desktop') await download.click()
   else await download.tap()

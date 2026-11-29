@@ -10,7 +10,7 @@ import { downloadName, productName } from '../shared/brand.mjs'
 import { HttpError } from './files.mjs'
 
 const stylesheet = new URL('./pdf-export.css', import.meta.url)
-const coverIcon = new URL('../shared/dark-heresy-2-icon.png', import.meta.url)
+const coverIcon = new URL('../shared/rpg-notes-icon.png', import.meta.url)
 const worker = fileURLToPath(new URL('./pdf-render.py', import.meta.url))
 const sort = new Intl.Collator('pl', { numeric: true }).compare
 const noteName = (path) => basename(path).replace(/\.md$/iu, '')
@@ -193,11 +193,11 @@ export function formatExport(index, saved, maps, players, origin, date, css) {
   const atlas = maps.map((map, i) => atlasMap(map, notes, players, `atlas-image:mapa-${i + 1}`, `mapa-${i + 1}`, usedIcons)).join('')
   const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${xml(productName)}</title><style>${css}</style></head><body>
     <header class="cover"><img class="cover-mark" src="atlas-image:cover-icon" alt=""><h1>${xml(productName)}</h1>
-    <p>Notatki graczy i mapy Platformy</p><p class="cover-date">${xml(dateFormat.format(date))}</p></header>
+    <p>Notatki graczy i mapy kampanii</p><p class="cover-date">${xml(dateFormat.format(date))}</p></header>
     <nav id="spis"><h1>Spis treści</h1><ol>${general.toc}${rest.toc}${figures ? tocEntry('ilustracje', 'Ilustracje') : ''}
-    ${mapToc ? `<li>${link('mapy', 'Mapy Platformy')}<ol>${mapToc}</ol></li>` : ''}</ol></nav>
+    ${mapToc ? `<li>${link('mapy', 'Mapy kampanii')}<ol>${mapToc}</ol></li>` : ''}</ol></nav>
     <main>${general.body}${rest.body}${figures}
-    ${atlas ? `<section class="map-chapter"><h1 id="mapy">Mapy Platformy</h1>${atlas}</section>` : ''}</main></body></html>`
+    ${atlas ? `<section class="map-chapter"><h1 id="mapy">Mapy kampanii</h1>${atlas}</section>` : ''}</main></body></html>`
   return { html, images, usedIcons }
 }
 

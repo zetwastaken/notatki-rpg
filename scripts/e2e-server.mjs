@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createApp } from '../server/app.mjs'
 import { seedFixtures } from './fixtures.mjs'
 
-const root = await mkdtemp(path.join(os.tmpdir(), 'opacus-playwright-'))
+const root = await mkdtemp(path.join(os.tmpdir(), 'notatki-rpg-playwright-'))
 try {
   const config = await seedFixtures(root)
   const app = await createApp({ ...config, dist: path.resolve('dist') })
