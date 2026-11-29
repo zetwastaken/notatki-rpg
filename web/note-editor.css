@@ -222,26 +222,42 @@
   text-align: start;
 }
 .note-author-name:focus-visible { outline-offset: -2px }
-#note-authors {
-  display: flex;
-  align-items: center;
-  gap: .4rem;
-  min-width: 0;
-  flex: 0 0 auto;
-  padding: .14rem .65rem;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-  background: var(--sidebar);
-  font-size: .8rem;
+#note-preview.has-note-authors {
+  --note-author-label-height: 1.5rem;
+  display: grid;
+  grid-template-columns: clamp(4.65rem, 16vw, 8.5rem) minmax(0, 72ch);
+  justify-content: center;
+  align-content: start;
+  column-gap: clamp(.45rem, 1.8vw, 1rem);
 }
-#note-authors > * { flex: none }
-#note-authors button.player-badge { min-height: 44px; max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.notes-area { container: notes-area / inline-size }
+@container notes-area (min-width: 54rem) {
+  #note-preview.has-note-authors {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 72ch) minmax(0, 1fr);
+    column-gap: 0;
+    font-family: var(--display);
+  }
+  #note-preview.has-note-authors > .prose { grid-area: 1 / 2 }
+  #note-preview.has-note-authors > .note-preview-authors {
+    grid-area: 1 / 1;
+    justify-self: end;
+    width: min(calc(100% - .75rem), 8.5rem);
+    margin-inline-end: .75rem;
+  }
+}
+.note-preview-authors { position: relative; min-width: 0; border-inline-end: 1px solid var(--line); font-family: system-ui, sans-serif }
+.note-preview-author-group { position: absolute; inset-inline: 0 .2rem; display: flex; flex-direction: column }
+.note-preview-author-group > .note-author-marker { flex: 1 0 0; height: auto; min-height: var(--note-author-label-height) }
+.note-preview-author-group .note-author-name { background: color-mix(in srgb, var(--panel), var(--actor-color) 17%) }
+.note-preview-author-group .note-author-name:hover { background: color-mix(in srgb, var(--panel), var(--actor-color) 36%) }
+.note-preview.has-note-authors .note-author-anchor { min-height: var(--note-author-required) }
+.note-preview.has-note-authors tr.note-author-anchor { height: var(--note-author-required) }
+#note-author-status:not(:empty) { padding: .25rem .65rem }
+#note-author-status:empty { position: absolute }
 #note-authors-toggle[aria-pressed="true"] { color: var(--gold); border-color: var(--gold) }
-.activity-line[data-sign="+"] .diff-position { color: #b6d6ad }
-.activity-line[data-sign="−"] .diff-position { color: #ffb3a4 }
 @media (max-width: 460px) {
   #note-editor .cm-note-authors { width: 4.3rem }
-  #note-authors { padding-inline: .4rem }
+  #note-preview.has-note-authors { --note-author-label-height: 1.75rem; padding-inline: .55rem }
   #note-authors-toggle { padding-inline: .48rem }
   .note-author-name { padding-inline: .21rem; font-size: .73rem }
 }

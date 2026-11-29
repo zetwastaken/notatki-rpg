@@ -17,6 +17,7 @@ import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
 import { mobileSidebar } from './sidebar'
 import { noteSearch, type SearchTarget } from './note-search'
+import { historyDiff } from './note-history-diff'
 import type { Note, NoteChange, NoteIndex, Player } from './types'
 
 export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
@@ -60,6 +61,8 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
 ]))
+
+const historyPlural = new Intl.PluralRules('pl')
 
 export class NotesView {
   private readonly list: HTMLElement
@@ -313,29 +316,28 @@ export class NotesView {
       const key = JSON.stringify(events)
       if (this.historyKey === key) return
       const firstLoad = !this.historyKey
-      const target = events.some(({ event }) => event.id === this.historyTarget) ? this.historyTarget : undefined
+      const target = events.find(({ event }) => event.id === this.historyTarget
+        || event.changeIds?.some((id) => id === this.historyTarget))?.event.id
       this.historyKey = key
-      const expanded = new Set(Array.from(list.querySelectorAll<HTMLElement>('details[open]'), (item) => item.dataset.change))
-      list.replaceChildren(...events.map(({ event, actor }, index) => {
+      const expanded = new Set(Array.from(list.querySelectorAll<HTMLElement>(':scope > details[open]'), (item) => item.dataset.change))
+      const path = this.state?.path ?? ''
+      list.replaceChildren(...events.map(({ event, actor }, position) => {
         const card = element('details', 'activity-card')
         card.dataset.change = event.id
         card.style.setProperty('--actor-color', actor.color)
-        card.open = expanded.has(event.id) || (firstLoad && (target ? event.id === target : index === 0))
+        card.open = expanded.has(event.id) || (firstLoad && (target ? event.id === target : position === 0))
         const summary = element('summary')
-        summary.append(activityHeading(event, actor))
-        if (event.added || event.removed) summary.append(element('span', 'muted', `+${event.added ?? 0} / −${event.removed ?? 0}`))
-        card.append(summary)
-        const diff = element('div', 'note-diff')
-        for (const line of event.lines) {
-          const row = element('div', 'activity-line')
-          row.dataset.sign = line.sign
-          row.append(element('span', 'diff-position', `${line.sign} ${line.line}`), element('code', '', line.text))
-          diff.append(row)
+        summary.append(activityHeading(event, actor, event.action === 'update' ? '' : undefined))
+        if (event.saves && event.saves > 1) {
+          summary.append(element('span', 'muted', `${event.saves} ${historyPlural.select(event.saves) === 'few' ? 'zapisy' : 'zapisów'}`))
         }
-        if (event.truncated) diff.append(element('p', 'muted', event.lines.length
-          ? 'Podgląd pokazuje fragment większej zmiany.' : 'Zmiana jest zbyt obszerna, aby pokazać różnice.'))
-        else if (!event.lines.length) diff.append(element('p', 'muted', 'Bez zmian w treści.'))
-        card.append(diff)
+        card.append(summary)
+        if (event.parts) {
+          const parts = element('details', 'note-history-parts')
+          parts.append(element('summary', '', 'Pokaż zachowane fragmenty'))
+          for (const part of [...event.parts].reverse()) parts.append(historyDiff(part, path, this.index))
+          card.append(element('p', 'muted', 'Z tej edycji zachowały się tylko fragmenty.'), parts)
+        } else card.append(historyDiff(event, path, this.index))
         return card
       }))
       if (!events.length) list.append(element('p', 'muted', 'Brak zarejestrowanych zmian.'))
@@ -641,6 +643,7 @@ export class NotesView {
       reference.replaceChildren(mergePanel)
     }
     const text = state?.draft?.text ?? state?.server?.text
+    let authorshipPreview: { pane: HTMLElement; text: string } | undefined
     if (state && text !== undefined) {
       if (this.editing) {
         if (!this.editor) this.makeEditor(state, text)
@@ -657,6 +660,8 @@ export class NotesView {
           this.preview.replaceChildren(pane)
           this.previewKey = { path: state.path, text, index: this.index }
         }
+        const pane = this.preview.querySelector<HTMLElement>(':scope > .prose')
+        if (pane) authorshipPreview = { pane, text }
         if (this.fragment) {
           scrollToFragment(this.preview, this.fragment)
           this.fragment = ''
@@ -672,7 +677,7 @@ export class NotesView {
       this.preview.replaceChildren(placeholder)
       this.previewKey = undefined
     }
-    this.authorship.update(state?.server, this.editing ? this.editor : undefined)
+    this.authorship.update(state?.server, this.editing ? this.editor : undefined, authorshipPreview)
   }
 
   private create(kind: 'note' | 'folder') {

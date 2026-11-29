@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#211c17">
-  <title>Atlas Opacus</title>
+  <title>Notatki Dark Heresy 2</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/web/assets/dark-heresy-2-favicon.png">
+  <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48" href="/favicon.ico?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="/shared/dark-heresy-2-icon.png">
   <script>
     try {
       if (JSON.parse(localStorage.getItem('atlas.theme')) === 'dark') document.documentElement.dataset.theme = 'dark'
@@ -14,9 +17,9 @@
 <body>
   <div id="app">
     <header class="masthead">
-      <a href="/" class="brand" aria-label="Atlas Opacus — początek">
-        <span class="brand-mark" aria-hidden="true">✧</span>
-        <span>Atlas <strong>Opacus</strong></span>
+      <a href="/" class="brand" aria-label="Notatki Dark Heresy 2 — początek">
+        <img class="brand-mark" src="/shared/dark-heresy-2-icon.png" width="34" height="34" alt="">
+        <span class="brand-label">Notatki <strong>Dark Heresy 2</strong></span>
       </a>
       <nav class="primary-nav" aria-label="Główna nawigacja">
         <button type="button" id="tab-maps" aria-controls="maps">Mapy</button>
@@ -134,7 +137,7 @@
               </div>
             </div>
             <div class="note-actions">
-              <button type="button" id="note-authors-toggle" aria-pressed="false" aria-controls="note-authors" hidden>Autorzy</button>
+              <button type="button" id="note-authors-toggle" aria-pressed="false" aria-controls="note-preview note-editor" hidden>Autorzy</button>
               <button type="button" id="note-edit" class="accent" hidden>Edytuj</button>
               <button type="button" id="note-view" class="accent" hidden>Gotowe</button>
               <details class="more-actions" id="note-more" hidden>
@@ -148,7 +151,7 @@
             </div>
           </div>
           <div id="note-message" class="note-message" aria-live="polite" hidden></div>
-          <div id="note-authors" role="group" aria-label="Ostatni autorzy notatki" hidden></div>
+          <div id="note-author-status" class="muted" role="status"></div>
           <div id="note-preview" class="note-preview"></div>
           <div id="note-write" hidden>
             <div class="editor-modes" role="group" aria-label="Widok edytora">
@@ -214,8 +217,8 @@
     </dialog>
     <dialog id="nick-dialog" aria-labelledby="nick-title">
       <form>
-        <span class="brand-mark gate-mark" aria-hidden="true">✧</span>
-        <h1 id="nick-title">Atlas Opacus</h1>
+        <img class="brand-mark gate-mark" src="/shared/dark-heresy-2-icon.png" width="46" height="46" alt="">
+        <h1 id="nick-title">Notatki Dark Heresy 2</h1>
         <label id="profile-nick-field">Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
         <fieldset id="profile-roster" class="profile-colors" hidden>
           <legend>Wybierz profil</legend>

@@ -69,13 +69,14 @@ h2 { font-size: 1.45rem }
 .brand {
   display: flex; align-items: center; gap: .55rem;
   color: var(--ink); text-decoration: none; font: clamp(1.13rem, 2.4vw, 1.55rem) var(--display);
-  width: fit-content; white-space: nowrap; letter-spacing: -.025em;
+  width: fit-content; max-width: 100%; min-width: 0; letter-spacing: -.025em;
 }
 .brand strong { color: var(--gold); font-weight: 700 }
+.brand-label { min-width: 0; line-height: 1.1 }
 .brand-mark {
-  display: grid; place-items: center; width: 34px; height: 34px; flex: none;
+  display: block; width: 34px; height: 34px; flex: none;
   border: 1px solid #ac8956; border-radius: 6px;
-  font: 1.7rem/1 var(--display); color: #ebca8f; background: #2d2419;
+  object-fit: cover; background: #310708;
 }
 .primary-nav { display: flex; gap: .25rem }
 .primary-nav button, .nick { background: transparent; border-color: transparent; white-space: nowrap }
@@ -348,7 +349,7 @@ dialog form { display: grid; gap: .75rem }
 }
 dialog .form-error:empty { display: none }
 .form-error { color: var(--danger) }
-.gate-mark { width: 46px; height: 46px; font-size: 2.2rem }
+.gate-mark { width: 46px; height: 46px }
 #nick-dialog h1 { font-size: clamp(2rem, 7vw, 2.8rem); color: var(--gold) }
 .profile-colors { padding: .55rem .65rem; min-width: 0; border: 1px solid var(--line); border-radius: .6rem }
 .profile-colors legend { padding: 0 .25rem; font-weight: 650 }
@@ -378,6 +379,7 @@ dialog .form-error:empty { display: none }
 .player-badge { display: inline-flex; align-items: center; gap: .35rem; font-weight: 650; color: var(--ink); overflow-wrap: anywhere }
 .player-badge::before { content: ''; width: .65rem; height: .65rem }
 .history-dialog { width: min(40rem, calc(100% - 1.4rem)) }
+#note-history { width: min(54rem, calc(100% - 1.4rem)) }
 .shortcut-list { display: grid; gap: .55rem; margin: .6rem 0 1rem }
 .shortcut-list div { display: grid; grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr); gap: .6rem; align-items: baseline }
 .shortcut-list dd { margin: 0; color: var(--muted); font-size: .875rem }
@@ -390,10 +392,29 @@ dialog .form-error:empty { display: none }
 .activity-card { min-width: 0; padding: .35rem .55rem; border-radius: .4rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--actor-color); overflow-wrap: anywhere }
 .activity-card summary { cursor: pointer; padding: .25rem 0; min-height: 2.5rem }
 .activity-card summary .activity-heading { display: inline-flex }
-.note-diff { display: grid; gap: .15rem; margin-top: .35rem }
-.activity-line { display: flex; align-items: baseline; gap: .4rem; padding: .15rem .35rem; border-inline-start: 2px solid var(--actor-color); min-width: 0; background: #18120ec9 }
-.activity-line code { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
-.diff-position { flex: 0 0 auto; font: .8rem monospace; color: var(--muted) }
+.activity-card > summary > .muted { margin-inline-start: .55rem }
+.note-history-parts { margin-top: .4rem; padding-inline-start: .5rem; border-inline-start: 1px solid var(--line) }
+.note-history-parts > .note-diff + .note-diff { margin-top: .85rem; padding-top: .6rem; border-top: 1px solid var(--line) }
+.note-diff { display: grid; gap: .6rem; margin-top: .35rem }
+.note-history-block { display: grid; gap: .45rem; min-width: 0 }
+.note-history-pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.note-history-block > details { grid-column: 1/-1 }
+.note-history-side {
+  --diff-ink: #f5c1b5; --diff-surface: #36231f; --diff-mark: #713c33;
+  min-width: 0; padding: .5rem .65rem; border-radius: .35rem; background: var(--diff-surface);
+  border-inline-start: 2px solid var(--diff-ink);
+}
+.note-history-side[data-sign="+"] { --diff-ink: #c5e0b8; --diff-surface: #222e24; --diff-mark: #3b5e40 }
+.note-history-side-heading { display: flex; justify-content: space-between; gap: .45rem; color: var(--diff-ink); font-size: .79rem; margin-bottom: .35rem }
+.note-history-side-heading .muted, .note-history-clip { font-size: .73rem }
+.note-history-text { color: var(--ink); overflow-wrap: anywhere; line-height: 1.46 }
+.note-history-text > * { margin-block: 0 }
+.note-history-text > * + * { margin-block-start: .4rem }
+.note-history-text :is(h1,h2,h3,h4,h5,h6) { font: 700 1em/1.35 system-ui, sans-serif }
+.note-history-text :is(pre, code), .note-history-parts pre { white-space: pre-wrap; overflow-wrap: anywhere }
+.note-history-text mark.note-history-change { background: var(--diff-mark); color: #fff2df; border-radius: .15em; text-decoration: underline }
+.note-history-clip { margin-top: .35rem }
+@media (max-width: 620px) { .note-history-pair { grid-template-columns: minmax(0, 1fr) } }
 .map-history { min-height: 0; overflow: auto }
 .map-history summary { cursor: pointer; padding: .6rem .2rem; font-weight: 650; color: #e9d4ac }
 .feature-attribution { margin-top: .25rem }
@@ -440,8 +461,9 @@ dialog .form-error:empty { display: none }
 }
 @media (max-width: 490px) {
   .masthead { min-height: 51px; gap: .24rem; padding: .15rem .38rem }
-  .masthead .brand-mark { width: 24px; height: 24px; font-size: 1.23rem }
-  .brand { gap: .25rem; font-size: 1rem }
+  .masthead .brand-mark { width: 24px; height: 24px }
+  .brand { gap: .25rem; font-size: clamp(.7rem, 3.1vw, .92rem) }
+  .brand strong { display: block }
   .header-actions { gap: 0 }
   .primary-nav { gap: 0 }
   .primary-nav button, .nick { padding-inline: .37rem }

@@ -44,7 +44,7 @@ function noteText(bytes) {
 
 const conflict = (current) => new HttpError(409, 'Ktoś zapisał nowszą wersję notatki.', { current })
 
-export function notesStore(root, config = {}) {
+export function notesStore(root, config = {}, actorId) {
   const vaultPrefix = config.vaultPrefix === undefined ? undefined : relativePath(config.vaultPrefix)
   const assetDirs = (config.assetDirectories ?? []).map((name) => relativePath(name))
   const templates = (config.templates ?? []).map(({ id, title, source }) => {
@@ -62,7 +62,7 @@ export function notesStore(root, config = {}) {
   }
   const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
   const write = serialQueue()
-  const history = noteHistory(root)
+  const history = noteHistory(root, actorId)
 
   function noteName(value) {
     const name = relativePath(value)
@@ -289,7 +289,7 @@ export function notesStore(root, config = {}) {
     const name = noteName(value)
     return write(`note:${normalizedCase(name)}`, async () => {
       const note = await loadNote(name)
-      return history.list(name, note.revision)
+      return history.list(name, note)
     })
   }
 

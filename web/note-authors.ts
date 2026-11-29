@@ -1,6 +1,7 @@
 import { ChangeSet, Compartment, Prec, StateEffect, StateField, Text, type EditorState } from '@codemirror/state'
 import { gutter, GutterMarker, ViewPlugin, type EditorView } from '@codemirror/view'
 import { button, element, errorMessage, readStorage, Reader, select, toggle, writeStorage } from './common'
+import { previewAuthors } from './note-author-preview'
 import type { AuthorRun, Change, Note, NoteAuthors, Player } from './types'
 
 const date = new Intl.DateTimeFormat('pl', { dateStyle: 'short', timeStyle: 'short' })
@@ -45,19 +46,22 @@ function mapRuns(runs: AuthorRun[], before: Text, after: Text, changes: ChangeSe
 }
 
 const authorSnapshot = StateEffect.define<{ text: string; attribution: Attribution } | null>()
-const authorState = StateField.define<Attribution | null>({
+const authorState = StateField.define<(Attribution & { savedDoc: Text; savedRuns: AuthorRun[] }) | null>({
   create: () => null,
   update(value, transaction) {
     for (const effect of transaction.effects) {
       if (!effect.is(authorSnapshot)) continue
       if (!effect.value) return null
       const { text, attribution } = effect.value
+      const savedDoc = Text.of(text.split('\n'))
+      const snapshot = { ...attribution, savedDoc, savedRuns: attribution.runs }
       const shown = transaction.state.doc.toString()
-      if (text === shown) return attribution
+      if (text === shown) return snapshot
       const changes = ChangeSet.of(reconcileText(text, shown), text.length)
-      return { ...attribution, runs: mapRuns(attribution.runs, Text.of(text.split('\n')), transaction.state.doc, changes) }
+      return { ...snapshot, runs: mapRuns(attribution.runs, savedDoc, transaction.newDoc, changes) }
     }
     if (!value || !transaction.docChanged) return value
+    if (transaction.newDoc.eq(value.savedDoc)) return { ...value, runs: value.savedRuns }
     return { ...value, runs: mapRuns(value.runs, transaction.startState.doc, transaction.state.doc, transaction.changes) }
   },
 })
@@ -74,6 +78,17 @@ function runAt(runs: AuthorRun[], line: number) {
   return match?.from <= line ? match : undefined
 }
 
+function authorMarker(change: Change, showName: boolean, open: (id: string) => void) {
+  const { actor, id, at } = change
+  const control = showName
+    ? button(actor.name, () => open(id), 'note-author-marker note-author-name')
+    : element('span', 'note-author-marker')
+  if (!showName) control.setAttribute('aria-hidden', 'true')
+  control.title = `${actor.name} · ${date.format(new Date(at))}`
+  control.style.setProperty('--actor-color', actor.color)
+  return control
+}
+
 class AuthorMarker extends GutterMarker {
   constructor(readonly change: Change, readonly showName: boolean, readonly open: (id: string) => void) { super() }
 
@@ -83,13 +98,7 @@ class AuthorMarker extends GutterMarker {
   }
 
   toDOM() {
-    const { actor, id, at } = this.change
-    const control = this.showName
-      ? button(actor.name, () => this.open(id), 'note-author-marker note-author-name')
-      : element('span', 'note-author-marker')
-    control.title = `${actor.name} · ${date.format(new Date(at))}`
-    control.style.setProperty('--actor-color', actor.color)
-    return control
+    return authorMarker(this.change, this.showName, this.open)
   }
 }
 
@@ -105,7 +114,10 @@ function authorGutter(open: (id: string) => void) {
         const line = view.state.doc.lineAt(block.from).number
         const run = runAt(data.runs, line)
         const change = run && data.changes.get(run.change)
-        return change && run ? new AuthorMarker(change, line === run.from, open) : null
+        if (!change || !run) return null
+        const prior = line === run.from ? runAt(data.runs, line - 1) : run
+        const previous = prior && data.changes.get(prior.change)
+        return new AuthorMarker(change, change.actor.id !== previous?.actor.id, open)
       },
       lineMarkerChange: ({ state, startState }) => current(state) !== current(startState),
     })),
@@ -127,7 +139,8 @@ function authorGutter(open: (id: string) => void) {
 export class NoteAuthorship {
   private enabled = readStorage('noteAuthors') === true
   private readonly control: HTMLButtonElement
-  private readonly summary: HTMLElement
+  private readonly status: HTMLElement
+  private readonly previewHost: HTMLElement
   private readonly compartment = new Compartment()
   private readonly gutter
   private note?: Note
@@ -138,10 +151,14 @@ export class NoteAuthorship {
   private loading = false
   private key = ''
   private renderedEditor?: EditorView
+  private renderedPane?: HTMLElement
+  private preview?: { pane: HTMLElement; text: string }
+  private clearPreview?: () => void
 
   constructor(root: HTMLElement, private resolvePlayer: (player: Player) => Player, private open: (id: string) => void) {
     this.control = select(root, '#note-authors-toggle')
-    this.summary = select(root, '#note-authors')
+    this.status = select(root, '#note-author-status')
+    this.previewHost = select(root, '#note-preview')
     this.gutter = authorGutter(open)
     this.control.addEventListener('click', () => {
       this.enabled = !this.enabled
@@ -153,7 +170,7 @@ export class NoteAuthorship {
 
   extension() { return [authorState, this.compartment.of([])] }
 
-  update(note?: Note, editor?: EditorView) {
+  update(note?: Note, editor?: EditorView, preview?: { pane: HTMLElement; text: string }) {
     if (note?.path !== this.note?.path) {
       this.reader = note ? new Reader(`/api/notes/authors?path=${encodeURIComponent(note.path)}`) : undefined
       this.data = undefined
@@ -163,6 +180,7 @@ export class NoteAuthorship {
     const changed = note?.revision !== this.note?.revision || note?.path !== this.note?.path
     this.note = note
     this.editor = editor
+    this.preview = preview
     this.render()
     if (changed) void this.refresh()
   }
@@ -188,45 +206,37 @@ export class NoteAuthorship {
   }
 
   private render() {
-    const { note, editor, data } = this
+    const { note, editor, data, preview } = this
     const visible = Boolean(note && this.enabled)
     this.control.hidden = !note
-    this.summary.hidden = !visible
     toggle(this.control, this.enabled)
     const changes = visible ? (data?.changes ?? []).map((change) => ({
       ...change, actor: this.resolvePlayer(change.actor),
     })) : []
     const runs = visible && data?.revision === note?.revision ? data?.runs ?? [] : []
     const key = JSON.stringify([visible, note?.path, note?.revision, data?.revision, changes, this.problem])
-    if (key === this.key && editor === this.renderedEditor) return
+    if (key === this.key && editor === this.renderedEditor && preview?.pane === this.renderedPane) return
     this.key = key
     this.renderedEditor = editor
+    this.renderedPane = preview?.pane
+    const byId = new Map(changes.map((item) => [item.id, item]))
     if (editor) editor.dispatch({ effects: [
       this.compartment.reconfigure(runs.length ? this.gutter : []),
       authorSnapshot.of(note && runs.length ? {
-        text: normalizedNote(note.text), attribution: { runs, changes: new Map(changes.map((item) => [item.id, item])) },
+        text: normalizedNote(note.text), attribution: { runs, changes: byId },
       } : null),
     ] })
-    if (!visible) return
-    this.summary.replaceChildren()
-    if (!changes.length) {
-      this.summary.append(element('p', 'muted', this.problem || (data ? 'Brak zapisanych zmian.' : 'Wczytywanie autorów…')))
-      return
+    this.clearPreview?.()
+    this.clearPreview = undefined
+    if (preview && note && runs.length) {
+      const before = normalizedNote(note.text)
+      const after = normalizedNote(preview.text)
+      const mapped = before === after ? runs : mapRuns(runs, Text.of(before.split('\n')), Text.of(after.split('\n')),
+        ChangeSet.of(reconcileText(before, after), before.length))
+      this.clearPreview = previewAuthors(this.previewHost, preview.pane, preview.text, mapped, byId,
+        (change, showName) => authorMarker(change, showName, this.open))
     }
-    const unique = new Map<string, Change>()
-    for (const change of changes) {
-      if (!unique.has(change.actor.id)) unique.set(change.actor.id, change)
-      if (unique.size >= 4) break
-    }
-    this.summary.append(element('span', 'muted', 'Ostatnie zmiany'))
-    for (const change of unique.values()) {
-      const item = button(change.actor.name, () => this.open(change.id), 'player-badge')
-      item.title = date.format(new Date(change.at))
-      item.style.setProperty('--actor-color', change.actor.color)
-      this.summary.append(item)
-    }
-    if (data?.revision === note?.revision && !runs.length) {
-      this.summary.append(element('small', 'muted', 'Autorzy wierszy pojawią się po zapisaniu zmian w Atlasie.'))
-    }
+    this.status.textContent = !visible || runs.length ? '' : this.problem || (data?.revision === note?.revision
+      ? 'Brak zapisanych autorów wierszy.' : 'Wczytywanie autorów…')
   }
 }

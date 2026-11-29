@@ -6,9 +6,11 @@ import { CORE_SCHEMA, load } from 'js-yaml'
 import { md, escape, fragmentKey, splitFrontmatter } from '../shared/markdown.mjs'
 import { colorOwner } from '../shared/map-colors.mjs'
 import { featureLayerId, markerIcons, playerLayer, shapeNames } from '../shared/map-layers.mjs'
+import { downloadName, productName } from '../shared/brand.mjs'
 import { HttpError } from './files.mjs'
 
 const stylesheet = new URL('./pdf-export.css', import.meta.url)
+const coverIcon = new URL('../shared/dark-heresy-2-icon.png', import.meta.url)
 const worker = fileURLToPath(new URL('./pdf-render.py', import.meta.url))
 const sort = new Intl.Collator('pl', { numeric: true }).compare
 const noteName = (path) => basename(path).replace(/\.md$/iu, '')
@@ -189,8 +191,8 @@ export function formatExport(index, saved, maps, players, origin, date, css) {
   const mapToc = maps.map((map, i) => tocEntry(`mapa-${i + 1}`, map.title)).join('')
   const usedIcons = new Set()
   const atlas = maps.map((map, i) => atlasMap(map, notes, players, `atlas-image:mapa-${i + 1}`, `mapa-${i + 1}`, usedIcons)).join('')
-  const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Atlas Opacus</title><style>${css}</style></head><body>
-    <header class="cover"><div class="cover-mark">✧</div><h1>Atlas Opacus</h1>
+  const html = `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${xml(productName)}</title><style>${css}</style></head><body>
+    <header class="cover"><img class="cover-mark" src="atlas-image:cover-icon" alt=""><h1>${xml(productName)}</h1>
     <p>Notatki graczy i mapy Platformy</p><p class="cover-date">${xml(dateFormat.format(date))}</p></header>
     <nav id="spis"><h1>Spis treści</h1><ol>${general.toc}${rest.toc}${figures ? tocEntry('ilustracje', 'Ilustracje') : ''}
     ${mapToc ? `<li>${link('mapy', 'Mapy Platformy')}<ol>${mapToc}</ol></li>` : ''}</ol></nav>
@@ -232,14 +234,14 @@ export function knowledgeExport(notes, maps, profiles) {
     const date = new Date()
     try {
       const signal = AbortSignal.any([cancelled, AbortSignal.timeout(60_000)])
-      const [index, mapList, css] = await Promise.all([notes.list(), maps.list(), readFile(stylesheet, 'utf8')])
+      const [index, mapList, css, mark] = await Promise.all([notes.list(), maps.list(), readFile(stylesheet, 'utf8'), readFile(coverIcon)])
       const saved = []
       for (const path of index.notes) {
         signal.throwIfAborted()
         saved.push(await notes.get(path))
       }
       const allMaps = []
-      const resources = {}
+      const resources = { 'cover-icon': { type: 'image/png', data: mark.toString('base64') } }
       for (const [i, map] of mapList.entries()) {
         signal.throwIfAborted()
         const { features, layers } = await maps.overlay(map.id)
@@ -261,7 +263,7 @@ export function knowledgeExport(notes, maps, profiles) {
       }
       signal.throwIfAborted()
       const pdf = await renderPdf({ html, resources }, signal)
-      return { pdf, filename: `atlas-opacus-${filenameDate.format(date)}.pdf` }
+      return { pdf, filename: `${downloadName}-${filenameDate.format(date)}.pdf` }
     } catch (error) {
       if (cancelled.aborted || error instanceof HttpError && error.status === 413) throw error
       if (error instanceof HttpError && error.status === 404) {

@@ -40,8 +40,8 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   const [players, mapsPath] = await Promise.all([
     checkedRoot(playerRoot, 'PLAYER_ROOT'), checkedRoot(mapRoot, 'MAP_ROOT'),
   ])
-  const notes = notesStore(players, playerConfig)
   const profiles = await profilesStore(players, profileChoices)
+  const notes = notesStore(players, playerConfig, (id) => profiles.list().find(({ aliases }) => aliases?.includes(id))?.id ?? id)
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)

@@ -93,6 +93,14 @@ function currentSearchHit(lines: string[], needle: string, original: SearchHit) 
   }
 }
 
+export function noteSourceBlocks(pane: HTMLElement, text: string) {
+  const offset = sourceLines(splitFrontmatter(text).prefix).length - 1
+  return [...pane.querySelectorAll<HTMLElement>('[data-note-lines]')].map((block) => {
+    const [start, end] = block.dataset.noteLines!.split(':').map((line) => offset + Number(line))
+    return { block, start, end }
+  })
+}
+
 export function revealNoteSearch(preview: HTMLElement, title: HTMLElement, text: string, { query, hit }: SearchTarget) {
   const needle = foldSearch(query)
   const pane = preview.querySelector<HTMLElement>(':scope > .prose')
@@ -104,11 +112,7 @@ export function revealNoteSearch(preview: HTMLElement, title: HTMLElement, text:
   const lines = sourceLines(text)
   const current = currentSearchHit(lines, needle, hit)
   if (!current) return
-  const offset = sourceLines(splitFrontmatter(text).prefix).length - 1
-  const blocks = [...pane.querySelectorAll<HTMLElement>('[data-note-lines]')].map((block) => {
-    const [start, end] = block.dataset.noteLines!.split(':').map((line) => offset + Number(line))
-    return { block, start, end }
-  })
+  const blocks = noteSourceBlocks(pane, text)
   const containing = blocks.filter(({ start, end }) => start <= current.line && end > current.line)
     .reduce<(typeof blocks)[number] | undefined>((best, next) =>
       !best || next.end - next.start <= best.end - best.start ? next : best, undefined)

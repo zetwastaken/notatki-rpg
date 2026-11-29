@@ -1,4 +1,4 @@
-# Atlas Opacus
+# Notatki Dark Heresy 2
 
 Lokalne mapy Platformy i wspólne notatki graczy. Gracze wchodzą w przeglądarce po podaniu nicku. MG może otworzyć te same pliki Markdown w Obsidianie.
 
@@ -27,7 +27,7 @@ Przy pierwszym wejściu wybierz swój profil z listy. Po zmianie przeglądarki, 
 
 Atlas zapisuje profile i wybory przeglądarek w `PLAYER_DIR/.atlas-players.json` na dysku hosta. Profile przetrwają zatrzymanie i ponowne utworzenie kontenera z tym samym katalogiem `PLAYER_DIR`. Plik `config/profiles.json` ustala listę przy pierwszym uruchomieniu wyboru profili.
 
-Na mapie wybierz **+ Dodaj**, aby wstawić pinezkę lub narysować kształt. Nowe zaznaczenie domyślnie używa koloru twojego profilu. Przyciskiem **Kolor rysowania** możesz wybrać inny kolor dla następnego zaznaczenia. W edycji użyj **Zmień kolor**. Zmiana opisu lub kształtu zachowuje kolor obiektu. Szczegóły zaznaczenia, **Historia mapy** i **Historia** w menu **⋯** notatki oznaczają autorów zmian kolorami ich profili. Atlas zapisuje ostatnie 40 zmian na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
+Na mapie wybierz **+ Dodaj**, aby wstawić pinezkę lub narysować kształt. Nowe zaznaczenie domyślnie używa koloru twojego profilu. Przyciskiem **Kolor rysowania** możesz wybrać inny kolor dla następnego zaznaczenia. W edycji użyj **Zmień kolor**. Zmiana opisu lub kształtu zachowuje kolor obiektu. Szczegóły zaznaczenia, **Historia mapy** i **Historia** w menu **⋯** notatki oznaczają autorów zmian kolorami ich profili. Historia notatki łączy kolejne zapisy jednej osoby, gdy przerwa między nimi wynosi najwyżej dwie minuty. Atlas przechowuje do 40 wpisów historii na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
 
 ## Źródła map i notatki w Obsidianie
 

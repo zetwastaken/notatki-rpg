@@ -1,4 +1,7 @@
 import { errorMessage, ApiError, select } from './common'
+import { downloadName } from '../shared/brand.mjs'
+
+const datedFilename = new RegExp(String.raw`${downloadName}-\d{4}-\d{2}-\d{2}\.pdf`, 'u')
 
 export function pdfExport(root: HTMLElement, hasPending: () => boolean) {
   const dialog = select<HTMLDialogElement>(root, '#export-pdf')
@@ -33,13 +36,12 @@ export function pdfExport(root: HTMLElement, hasPending: () => boolean) {
       if (current !== request) return
       url = URL.createObjectURL(file)
       download.href = url
-      download.download = /atlas-opacus-\d{4}-\d{2}-\d{2}\.pdf/u.exec(response.headers.get('Content-Disposition') ?? '')?.[0]
-        ?? 'atlas-opacus.pdf'
+      download.download = datedFilename.exec(response.headers.get('Content-Disposition') ?? '')?.[0] ?? `${downloadName}.pdf`
       status.textContent = 'PDF jest gotowy do pobrania.'
       download.hidden = false
     } catch (error) {
       if (current !== request) return
-      status.textContent = error instanceof ApiError ? errorMessage(error) : 'Nie udało się pobrać PDF z Atlasu.'
+      status.textContent = error instanceof ApiError ? errorMessage(error) : 'Nie udało się pobrać PDF.'
       retry.hidden = false
     }
   }

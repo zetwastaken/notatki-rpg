@@ -14,6 +14,9 @@ export function activityHeading(event: Change, player: Player, subject?: string)
   const heading = element('span', 'activity-heading')
   const time = element('time', 'muted', timeFormat.format(new Date(event.at)))
   time.dateTime = event.at
-  heading.append(playerBadge(player.name, player.color), element('strong', '', subject ?? actionName[event.action]), time)
+  const label = subject ?? actionName[event.action]
+  heading.append(playerBadge(player.name, player.color))
+  if (label) heading.append(element('strong', '', label))
+  heading.append(time)
   return heading
 }

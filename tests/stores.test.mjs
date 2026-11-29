@@ -7,6 +7,7 @@ import path from 'node:path'
 import { mapsStore } from '../server/maps.mjs'
 import { notesStore } from '../server/notes.mjs'
 import { profilesStore } from '../server/profiles.mjs'
+import { revision } from '../server/files.mjs'
 import { resolveLink } from '../shared/links.mjs'
 import { fixturePng } from '../scripts/fixtures.mjs'
 
@@ -191,6 +192,74 @@ test('note authors follow unchanged lines and require a matching file revision',
   const outside = await store.authors(note.path)
   assert.deepEqual(outside.runs, [])
   assert.equal(outside.changes[0].actor.name, 'Marek')
+})
+
+test('consecutive saves keep one net change and restore authorship for reverted lines', async (t) => {
+  const { players } = await vault(t)
+  const first = { id: randomUUID(), name: 'Irena', color: '#5fdbe3' }
+  const second = { id: randomUUID(), name: 'Marek', color: '#f16381' }
+  const store = notesStore(players)
+  const created = await store.create({ name: 'Scalanie' }, first)
+  const baseline = await store.update(created.path, { baseRevision: created.revision, text: 'Brama\n' }, first)
+  const interim = await store.update(created.path, { baseRevision: baseline.revision, text: 'Wstęp\n' }, second)
+  const initialGroup = (await store.activity(created.path))[0]
+  const restarted = notesStore(players)
+  const done = await restarted.update(created.path, { baseRevision: interim.revision, text: 'Brama\nRygiel\n' }, second)
+  const [last, ...previous] = await restarted.activity(created.path)
+  assert.equal(last.id, initialGroup.id)
+  assert.equal(last.saves, 2)
+  assert.deepEqual(last.lines, [{ sign: '+', line: 2, text: 'Rygiel' }])
+  assert.equal(previous.length, 2)
+  const authors = await restarted.authors(created.path)
+  assert.deepEqual(authors.runs.map(({ from, change }) => [from, authors.changes.find(({ id }) => id === change)?.actor.name]),
+    [[1, 'Irena'], [2, 'Marek']])
+  assert.deepEqual(await restarted.update(created.path, { baseRevision: interim.revision, text: done.text }, second), done)
+  assert.equal((await restarted.activity(created.path))[0].saves, 2)
+
+  await writeFile(path.join(players, created.path), 'Brama\nObsidian\n')
+  const outside = await restarted.get(created.path)
+  await restarted.update(created.path, { baseRevision: outside.revision, text: 'Brama\nTrasa\n' }, second)
+  const [newest, older] = await restarted.activity(created.path)
+  assert.notEqual(newest.id, older.id)
+  assert.deepEqual(newest.lines, [{ sign: '−', line: 2, text: 'Obsidian' }, { sign: '+', line: 2, text: 'Trasa' }])
+})
+
+test('legacy updates group retroactively and preserve excerpts when a full diff cannot be recovered', async (t) => {
+  const { players } = await vault(t)
+  const store = notesStore(players)
+  const created = await store.create({ name: 'Stara historia' })
+  const latest = await store.update(created.path, { baseRevision: created.revision, text: 'Rygiel\nBrama\n' })
+  const actor = { id: randomUUID(), name: 'Nerva', color: '#6ea900' }
+  const edit = (old, text, at) => ({
+    id: randomUUID(), action: 'update', actor, at, added: 1, removed: 1, truncated: false,
+    lines: [{ sign: '−', line: 1, text: old }, { sign: '+', line: 1, text }],
+  })
+  const older = edit('Kamień', 'Ryg', '2026-11-29T12:10:00.000Z')
+  const newer = edit('Ryg', 'Rygiel', '2026-11-29T12:10:04.000Z')
+  const earlier = edit('Mur', 'Kamień', '2026-11-29T12:01:00.000Z')
+  await mkdir(path.join(players, '.atlas-history'))
+  const file = path.join(players, '.atlas-history', revision(created.path) + '.json')
+  const write = (entries) => writeFile(file, JSON.stringify({ entries, authorship: { revision: latest.revision, runs: [] } }))
+  await write([newer, older, earlier])
+  const [card, separate] = await store.activity(created.path)
+  assert.deepEqual(card.changeIds, [newer.id, older.id])
+  assert.equal(card.saves, 2)
+  assert.deepEqual(card.lines, [{ sign: '−', line: 1, text: 'Kamień' }, { sign: '+', line: 1, text: 'Rygiel' }])
+  assert.equal(separate.id, earlier.id)
+  await write([newer, { ...older, removed: 2, truncated: true }, earlier])
+  const [excerpt] = await store.activity(created.path)
+  assert.equal(excerpt.saves, 2)
+  assert.deepEqual(excerpt.parts.map(({ id }) => id), [newer.id, older.id])
+  assert.deepEqual(excerpt.lines, [])
+
+  const long = 'Opis wyprawy. '.repeat(24)
+  const expanded = await store.update(created.path, { baseRevision: latest.revision, text: `${long}\nBrama\n` })
+  const clipped = { ...edit('Ryg', long.slice(0, 240), newer.at), truncated: true }
+  await writeFile(file, JSON.stringify({ entries: [clipped, older], authorship: { revision: expanded.revision, runs: [] } }))
+  const [combined] = await store.activity(created.path)
+  assert.equal(combined.saves, 2)
+  assert.equal(combined.parts, undefined)
+  assert.deepEqual(combined.lines, [{ sign: '−', line: 1, text: 'Kamień' }, { sign: '+', line: 1, text: long }])
 })
 
 test('browser profiles persist and note and map history track the actual player and changes', async (t) => {

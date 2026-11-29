@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { createApp, readConfig } from './app.mjs'
+import { productName } from '../shared/brand.mjs'
 
 const roster = process.env.PROFILE_CONFIG ? await readConfig(process.env.PROFILE_CONFIG, true) : undefined
 const app = await createApp({
@@ -11,4 +12,4 @@ const app = await createApp({
   dist: path.resolve('dist'),
 })
 const port = Number(process.env.PORT ?? '3000')
-app.listen(port, process.env.HOST ?? '0.0.0.0', () => console.log(`Atlas Opacus nasłuchuje na porcie ${port}.`))
+app.listen(port, process.env.HOST ?? '0.0.0.0', () => console.log(`${productName} nasłuchują na porcie ${port}.`))
