@@ -227,6 +227,40 @@ test('note conflicts preserve both versions and only write the merged draft expl
   } finally { await other.close() }
 })
 
+test('confirmed note deletion removes the shared note and preserves the other player’s draft', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers Chromium and WebKit/mobile.')
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    const name = 'Kosz ' + randomUUID().slice(0, 6)
+    await create(page, name)
+    await replaceText(page, 'Wersja wspólna')
+    await expect(page.locator('#note-status')).toHaveText('Zapisano')
+    await page.getByRole('button', { name: 'Podgląd', exact: true }).click()
+    const remove = page.getByRole('button', { name: 'Usuń notatkę', exact: true })
+    page.once('dialog', (dialog) => dialog.dismiss())
+    await remove.click()
+    await expect(page.locator('#note-preview')).toContainText('Wersja wspólna')
+
+    await choose(second, name)
+    await second.getByRole('button', { name: 'Edycja', exact: true }).click()
+    await second.route('**/api/notes/file?*', (route) => route.request().method() === 'PUT' ? route.abort() : route.continue())
+    await replaceText(second, 'Niezapisany szkic Marka')
+    await expect(second.getByRole('button', { name: 'Usuń notatkę', exact: true })).toBeDisabled()
+
+    page.once('dialog', (dialog) => dialog.accept())
+    await remove.click()
+    await expect(page.locator('#note-status')).toHaveText('Notatka została przeniesiona do kosza.')
+    const url = '/api/notes/file?path=' + encodeURIComponent(name + '.md')
+    expect((await page.request.get(url)).status()).toBe(404)
+    await expect(second.getByRole('button', { name: 'Pobierz szkic' })).toBeVisible()
+    await expect(second.locator('.cm-content')).toContainText('Niezapisany szkic Marka')
+    await catalog(second)
+    await expect(second.locator('#notes-list section')).toContainText(name)
+  } finally { await other.close() }
+})
+
 test('a pinch zooms the map without adding a vertex in drawing mode', async ({ page, context }, info) => {
   test.skip(info.project.name !== 'android', 'Uses Chromium touch input through CDP.')
   await page.emulateMedia({ reducedMotion: 'reduce' })

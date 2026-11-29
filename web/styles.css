@@ -149,7 +149,7 @@ h2 { font-size: 1.45rem }
 .feature-fields label { min-width: 0 }
 .feature-fields label:last-child { grid-column: 1/-1 }
 .note-meta { border-top: 0; border-bottom: 1px solid var(--line) }
-.note-meta:has(.status:empty):not(:has(#note-save:not([hidden]))) { display: none }
+.note-meta:has(.status:empty):not(:has(button:not([hidden]))) { display: none }
 .note-preview { flex: 1; overflow: auto; padding: clamp(.8rem, 3vw, 2.2rem); min-height: 0 }
 .empty-note { min-height: 70%; display: grid; place-content: center; text-align: center; gap: .55rem }
 .prose { width: min(100%, 72ch); margin-inline: auto; overflow-wrap: anywhere; line-height: 1.66 }

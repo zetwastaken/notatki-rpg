@@ -76,6 +76,10 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
   app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body)))
   app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body)))
+  app.delete('/api/notes/file', async (req, res) => {
+    await notes.remove(req.query.path, req.body)
+    res.json({ deleted: true })
+  })
   app.get('/api/assets', async (req, res) => {
     const { handle, type } = await notes.asset(req.query.path)
     let stat

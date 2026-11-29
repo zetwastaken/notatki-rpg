@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { mapsStore } from '../server/maps.mjs'
@@ -87,6 +87,35 @@ test('parallel note saves compare revisions and safely replay the same text', as
   await writeFile(path.join(players, note.path), 'Obsidian')
   await assert.rejects(notes.update(note.path, { text: 'stary szkic', baseRevision: one.value.revision }), { status: 409 })
   assert.equal((await notes.get(note.path)).text, 'Obsidian')
+})
+
+test('deleting a note respects revisions and preserves its original path and bytes in a private trash', async (t) => {
+  const { root, players } = await vault(t)
+  const notes = notesStore(players)
+  const note = await notes.create({ name: 'Ślad', folder: 'Publiczne' })
+  const text = '\uFEFF---\r\ntags: [ślad]\r\n---\r\nTreść\r\n'
+  const saving = notes.update(note.path, { text, baseRevision: note.revision })
+  const staleDelete = notes.remove(note.path, { baseRevision: note.revision })
+  const saved = await saving
+  await assert.rejects(staleDelete, { status: 409, data: { current: saved } })
+  await assert.rejects(notes.remove(note.path, {}), { status: 400 })
+  await assert.rejects(notes.remove('../Prywatna.md', { baseRevision: saved.revision }), { status: 400 })
+  const trash = path.join(players, '.atlas-trash')
+  await symlink(root, trash)
+  await assert.rejects(notes.remove(note.path, { baseRevision: saved.revision }), { status: 500 })
+  assert.deepEqual(await notes.get(note.path), saved)
+  await rm(trash)
+  await notes.remove(note.path, { baseRevision: saved.revision })
+  await assert.rejects(notes.get(note.path), { status: 404 })
+  await assert.rejects(notes.update(note.path, { text: 'Opóźniony szkic', baseRevision: saved.revision }), { status: 404 })
+  assert.deepEqual((await notes.list()).notes, [])
+  const [entry] = await readdir(trash)
+  const relativeArchive = `.atlas-trash/${entry}/${note.path}`
+  const archived = path.join(players, relativeArchive)
+  assert.equal(await readFile(archived, 'utf8'), text)
+  await assert.rejects(notes.get(relativeArchive), { status: 400 })
+  await rename(archived, path.join(players, note.path))
+  assert.deepEqual(await notes.get(note.path), saved)
 })
 
 const config = [{ id: 'katedra', title: 'Katedra', source: 'Żółć.png', width: 1024, height: 1024 }]

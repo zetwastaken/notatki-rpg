@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import {
   atomicWrite, HttpError, inDirectory, invalid, locate, missing, NOTE_LIMIT,
@@ -11,6 +11,7 @@ const assetTypes = new Map([
 ])
 const extension = (name) => path.posix.extname(name).toLowerCase()
 const normalizedCase = (name) => name.normalize('NFC').toLowerCase()
+const validRevision = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value)
 
 function noteText(bytes) {
   try {
@@ -149,7 +150,7 @@ export function notesStore(root, config = {}) {
   async function update(value, body) {
     const name = noteName(value)
     const { text, baseRevision } = body ?? {}
-    if (typeof text !== 'string' || typeof baseRevision !== 'string' || !/^[a-f0-9]{64}$/u.test(baseRevision)) {
+    if (typeof text !== 'string' || !validRevision(baseRevision)) {
       throw invalid('Zapis wymaga treści i wersji notatki.')
     }
     const bytes = Buffer.from(text)
@@ -170,6 +171,36 @@ export function notesStore(root, config = {}) {
     })
   }
 
+  async function remove(value, body) {
+    const name = noteName(value)
+    const { baseRevision } = body ?? {}
+    if (!validRevision(baseRevision)) throw invalid('Usunięcie wymaga wersji notatki.')
+    return write(`note:${normalizedCase(name)}`, async () => {
+      const file = await locate(root, name)
+      const { note } = await readNote(file, name)
+      if (note.revision !== baseRevision) throw conflict(note)
+
+      const trash = path.join(root, '.atlas-trash')
+      await mkdir(trash).catch((error) => {
+        if (error.code !== 'EEXIST') throw error
+      })
+      if (!(await lstat(trash)).isDirectory()) throw new HttpError(500, 'Kosz graczy jest niedostępny.')
+      const stamp = new Date().toISOString().replaceAll(':', '-')
+      const entry = await mkdtemp(path.join(trash, `${stamp}-`))
+      try {
+        const target = path.join(entry, name)
+        await mkdir(path.dirname(target), { recursive: true })
+        const current = await loadNote(name)
+        if (current.revision !== baseRevision) throw conflict(current)
+        await rename(file, target)
+      } catch (error) {
+        await rm(entry, { recursive: true, force: true }).catch(() => {})
+        if (error.code === 'ENOENT') throw missing()
+        throw error
+      }
+    })
+  }
+
   async function asset(value) {
     const name = relativePath(value)
     const type = assetTypes.get(extension(name))
@@ -177,5 +208,5 @@ export function notesStore(root, config = {}) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, create, get, update, asset }
+  return { list, create, get, update, remove, asset }
 }

@@ -435,8 +435,10 @@ export class MapsView {
     this.details.hidden = !record
     if (!record) return
     const { item } = record
-    if (this.details.dataset.feature === JSON.stringify(item) && this.details.querySelector('.feature-summary')) return
-    this.details.dataset.feature = JSON.stringify(item)
+    const noteAvailable = item.notePath && this.index().notes.includes(item.notePath)
+    const detailKey = JSON.stringify([item, noteAvailable])
+    if (this.details.dataset.feature === detailKey && this.details.querySelector('.feature-summary')) return
+    this.details.dataset.feature = detailKey
     const title = element('div', 'feature-summary')
     const name = element('h3', '', item.label || shapeNames[item.kind])
     const author = element('p', 'muted', `${shapeNames[item.kind]} · ${item.author}`)
@@ -446,7 +448,7 @@ export class MapsView {
     const actions = element('div', 'row wrap')
     if (item.notePath) {
       const link = button('Otwórz notatkę', () => this.openNote(item.notePath!))
-      link.disabled = !this.index().notes.includes(item.notePath)
+      link.disabled = !noteAvailable
       actions.append(link)
     }
     const editing = button('Edytuj', () => this.beginEdit(record), 'accent')

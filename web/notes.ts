@@ -21,10 +21,11 @@ type State = {
   orphan?: { key: string; draft: Draft }
   conflict?: Note
   timer?: number
-  busy: boolean
+  busy?: 'save' | 'delete'
   composing: boolean
+  missing?: boolean
   problem?: string
-  saveProblem?: string
+  mutationProblem?: string
   saveRejected?: boolean
 }
 
@@ -37,6 +38,12 @@ const tabId = (() => {
 })()
 const draftPrefix = (path: string) => `draft.${encodeURIComponent(path)}.`
 const draftKey = (path: string) => draftPrefix(path) + tabId
+function draftPaths() {
+  return new Set(storedKeys('draft.').flatMap((key) => {
+    try { return [decodeURIComponent(key.slice('draft.'.length, key.lastIndexOf('.')))] }
+    catch { return [] }
+  }))
+}
 const lf = (text: string) => text.replace(/\r\n?/gu, '\n')
 const tools = [
   ['Nagłówek', '## ', ''], ['Pogrubienie', '**', '**'], ['Lista', '- ', ''],
@@ -65,6 +72,7 @@ export class NotesView {
   private readonly previewButton: HTMLButtonElement
   private readonly editButton: HTMLButtonElement
   private readonly saveButton: HTMLButtonElement
+  private readonly deleteButton: HTMLButtonElement
   private readonly createDialog: HTMLDialogElement
   private readonly states = new Map<string, State>()
   private readonly embedReaders = new Map<string, Reader<Note>>()
@@ -73,8 +81,9 @@ export class NotesView {
   private editor?: EditorView
   private editing = false
   private fragment = ''
+  private notice = ''
   private previewKey?: { text: string; index: NoteIndex; path: string }
-  private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string }
+  private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string; missingDraft?: boolean }
 
   constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>) {
     this.list = select(root, '#notes-list')
@@ -90,6 +99,7 @@ export class NotesView {
     this.previewButton = select(root, '#note-view')
     this.editButton = select(root, '#note-edit')
     this.saveButton = select(root, '#note-save')
+    this.deleteButton = select(root, '#note-delete')
     this.createDialog = select(root, '#create-note')
     this.search.addEventListener('input', () => this.renderList())
     select(root, '#notes-show').addEventListener('click', () => this.showList(true))
@@ -98,6 +108,7 @@ export class NotesView {
     this.previewButton.addEventListener('click', () => this.mode(false))
     this.editButton.addEventListener('click', () => this.mode(true))
     this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
+    this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
     for (const [label, before, after] of tools) {
       const control = button(label, () => this.insert(before, after))
       // Keep the editor selection and soft keyboard during toolbar clicks.
@@ -162,12 +173,23 @@ export class NotesView {
       this.list.append(element('p', 'muted', filter ? 'Brak pasujących notatek.' : 'Tu pojawią się wspólne notatki.'))
     }
     draw(this.list, '')
+    const missingDrafts = [...draftPaths()].filter((path) => !this.index.notes.includes(path)
+      && noteName(path).toLowerCase().includes(filter)).sort(sortPolish)
+    if (missingDrafts.length) {
+      const local = element('section', 'catalog')
+      local.append(element('h3', 'muted', 'Szkice lokalne'))
+      for (const path of missingDrafts) {
+        local.append(button(noteName(path), () => void this.open(path), 'note-entry'))
+      }
+      this.list.append(local)
+    }
   }
 
   async open(path: string, fragment = '', initial?: Note) {
     this.showList(false)
+    this.notice = ''
     this.fragment = fragment
-    if (path === this.state?.path) {
+    if (path === this.state?.path && !initial) {
       this.mode(false)
       return
     }
@@ -184,7 +206,7 @@ export class NotesView {
       const orphanKey = !draft ? storedKeys(draftPrefix(path)).find((key) => key !== draftKey(path)) : undefined
       const orphan = orphanKey ? readStorage<Draft>(orphanKey) : undefined
       state = {
-        path, reader: new Reader(noteUrl(path)), draft, busy: false, composing: false,
+        path, reader: new Reader(noteUrl(path)), draft, composing: false,
         orphan: orphan && orphanKey ? { key: orphanKey, draft: orphan } : undefined,
       }
       this.states.set(path, state)
@@ -201,15 +223,16 @@ export class NotesView {
 
   async poll() {
     const state = this.state
-    if (!state || state.busy) return
+    if (!state || state.busy || state.composing) return
     const previous = state.server?.revision
     try {
       const note = await state.reader.get()
-      if (state.busy || state.server?.revision !== previous) return
+      if (state.busy || state.composing || state.server?.revision !== previous) return
       this.accept(state, note)
     } catch (error) {
-      if (state.busy || state.server?.revision !== previous) return
-      state.problem = errorMessage(error)
+      if (state.busy || state.composing || state.server?.revision !== previous) return
+      if (error instanceof ApiError && error.status === 404) this.markMissing(state)
+      else state.problem = errorMessage(error)
     }
     if (this.state === state) this.render()
   }
@@ -220,12 +243,22 @@ export class NotesView {
 
   private accept(state: State, note: Note) {
     if (state.composing) return
+    const wasMissing = state.missing
     state.server = note
+    state.missing = false
     state.problem = undefined
-    if (state.draft && note.revision !== state.draft.baseRevision) {
+    if (state.draft && (wasMissing || note.revision !== state.draft.baseRevision)) {
       if (state.draft.text === note.text) this.setDraft(state)
       else state.conflict = note
-    }
+    } else if (!state.draft || !state.conflict || state.conflict.revision !== note.revision) state.conflict = undefined
+  }
+
+  private markMissing(state: State) {
+    state.server = undefined
+    state.conflict = undefined
+    state.missing = true
+    state.mutationProblem = undefined
+    state.problem = 'Ta notatka nie jest już dostępna.'
   }
 
   private mode(editing: boolean) {
@@ -302,7 +335,7 @@ export class NotesView {
   private setDraft(state: State, draft?: Draft) {
     state.draft = draft
     if (!draft) state.conflict = undefined
-    state.saveProblem = undefined
+    state.mutationProblem = undefined
     state.saveRejected = false
     writeStorage(draftKey(state.path), draft)
   }
@@ -310,7 +343,7 @@ export class NotesView {
   private schedule(state: State) {
     window.clearTimeout(state.timer)
     state.timer = undefined
-    if (!state.draft || state.draft.mergeSource !== undefined || state.conflict || state.composing) return
+    if (!state.draft || state.draft.mergeSource !== undefined || state.conflict || state.composing || state.missing) return
     state.timer = window.setTimeout(() => {
       state.timer = undefined
       void this.save(state)
@@ -318,11 +351,11 @@ export class NotesView {
   }
 
   private async save(state: State, manual = false) {
-    if (!state.draft || state.busy || state.conflict || state.composing) return
+    if (!state.draft || state.busy || state.conflict || state.composing || state.missing) return
     if (!manual && (state.draft.mergeSource !== undefined || state.saveRejected)) return
     const draft = state.draft
-    state.busy = true
-    state.saveProblem = undefined
+    state.busy = 'save'
+    state.mutationProblem = undefined
     if (this.state === state) this.renderStatus()
     try {
       const note = await request<Note>(noteUrl(state.path), 'PUT', { text: draft.text, baseRevision: draft.baseRevision })
@@ -336,25 +369,79 @@ export class NotesView {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.data.current) {
         this.accept(state, error.data.current as Note)
+      } else if (error instanceof ApiError && error.status === 404) {
+        this.markMissing(state)
       } else if (state.draft?.text === draft.text) {
-        state.saveProblem = errorMessage(error)
+        state.mutationProblem = errorMessage(error)
         state.saveRejected = error instanceof ApiError && error.status < 500 && ![409, 429].includes(error.status)
       }
     } finally {
-      state.busy = false
+      state.busy = undefined
       if (this.state === state) this.render()
     }
   }
 
+  private async remove(state: State) {
+    if (!state.server || state.busy || state.draft || state.orphan || state.composing) return
+    if (!window.confirm(`Przenieść „${noteName(state.path)}” do kosza? Notatka zniknie z katalogu dla wszystkich graczy.`)) return
+    const baseRevision = state.server.revision
+    state.busy = 'delete'
+    state.mutationProblem = undefined
+    if (this.state === state) this.editing = false
+    this.render()
+    try {
+      await request(noteUrl(state.path), 'DELETE', { baseRevision })
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 404)) {
+        if (error instanceof ApiError && error.status === 409 && error.data.current) {
+          this.accept(state, error.data.current as Note)
+          state.reader.invalidate()
+          state.mutationProblem = 'Notatka została zmieniona. Sprawdź jej treść przed usunięciem.'
+        } else state.mutationProblem = errorMessage(error)
+      }
+    } finally {
+      state.busy = undefined
+    }
+    if (state.mutationProblem) {
+      if (this.state === state) this.render()
+      return
+    }
+    this.states.delete(state.path)
+    this.embedReaders.delete(state.path)
+    if (this.state === state) {
+      this.editor?.destroy()
+      this.editor = undefined
+      this.state = undefined
+      this.editing = false
+      this.notice = 'Notatka została przeniesiona do kosza.'
+      writeStorage('last-note', undefined)
+    }
+    this.setIndex({ ...this.index, notes: this.index.notes.filter((path) => path !== state.path) })
+    void this.refreshIndex().catch(() => {})
+  }
+
   private renderStatus() {
     const state = this.state
-    const problem = state?.saveProblem ?? state?.problem
-    const status = state?.conflict ? 'Konflikt' : state?.busy ? 'Zapisywanie…' : problem
-      ?? (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : '')
+    const problem = state?.mutationProblem ?? state?.problem
+    const status = state?.conflict ? 'Konflikt' : state?.busy === 'delete' ? 'Przenoszenie do kosza…' : state?.busy ? 'Zapisywanie…' : problem
+      ?? (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : this.notice)
     this.status.textContent = status
     this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
     this.saveButton.hidden = !this.editing
-    this.saveButton.disabled = !state?.draft || state.busy || state.composing || Boolean(state.conflict)
+    this.saveButton.disabled = !state?.draft || Boolean(state.busy || state.composing || state.conflict || state.missing)
+    this.deleteButton.hidden = !state?.server
+    this.deleteButton.disabled = Boolean(state?.busy || state?.draft || state?.orphan || state?.composing)
+  }
+
+  private downloadDraft(state: State) {
+    if (!state.draft) return
+    const blob = new Blob([state.draft.text], { type: 'text/markdown;charset=utf-8' })
+    const download = URL.createObjectURL(blob)
+    const link = element('a')
+    link.href = download
+    link.download = noteName(state.path) + ' – szkic.md'
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(download), 3000)
   }
 
   private renderConflict(state: State, remote: Note) {
@@ -367,13 +454,7 @@ export class NotesView {
     })
     const merge = button('Scal ręcznie', () => {
       const local = state.draft?.text ?? ''
-      const blob = new Blob([local], { type: 'text/markdown;charset=utf-8' })
-      const download = URL.createObjectURL(blob)
-      const link = element('a')
-      link.href = download
-      link.download = noteName(state.path) + ' – szkic.md'
-      link.click()
-      window.setTimeout(() => URL.revokeObjectURL(download), 3000)
+      this.downloadDraft(state)
       state.server = remote
       this.setDraft(state, { text: local, baseRevision: remote.revision, mergeSource: remote.text })
       state.conflict = undefined
@@ -392,9 +473,10 @@ export class NotesView {
   private renderMessage(state?: State) {
     const previous = this.messageKey
     const key = state?.conflict ? { path: state.path, revision: state.conflict.revision, text: state.draft?.text }
-      : state?.orphan && !state.draft ? { path: state.path, draftKey: state.orphan.key } : undefined
+      : state?.orphan && !state.draft ? { path: state.path, draftKey: state.orphan.key }
+        : state?.missing && state.draft ? { path: state.path, missingDraft: true } : undefined
     if (previous?.path === key?.path && previous?.revision === key?.revision
-      && previous?.text === key?.text && previous?.draftKey === key?.draftKey) return
+      && previous?.text === key?.text && previous?.draftKey === key?.draftKey && previous?.missingDraft === key?.missingDraft) return
     this.messageKey = key
     this.message.replaceChildren()
     this.message.hidden = !key
@@ -408,6 +490,15 @@ export class NotesView {
         if (state.server) this.accept(state, state.server)
         this.mode(true)
       }))
+    } else if (state?.missing && state.draft) {
+      const actions = element('div', 'row wrap')
+      actions.append(button('Pobierz szkic', () => this.downloadDraft(state)), button('Odrzuć szkic', () => {
+        if (!window.confirm('Odrzucić lokalny szkic tej notatki?')) return
+        this.setDraft(state)
+        this.renderList()
+        this.render()
+      }))
+      this.message.append(element('span', '', 'Kopia robocza jest nadal zapisana na tym urządzeniu.'), actions)
     }
   }
 
@@ -416,7 +507,7 @@ export class NotesView {
     this.renderStatus()
     this.title.textContent = state ? noteName(state.path) : 'Notatki graczy'
     const ready = Boolean(state?.server || state?.draft)
-    this.editButton.disabled = !ready
+    this.editButton.disabled = !ready || state?.busy === 'delete'
     this.previewButton.disabled = !ready
     toggle(this.editButton, this.editing)
     toggle(this.previewButton, !this.editing)
