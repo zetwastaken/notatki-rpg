@@ -4,6 +4,9 @@
 !index.html
 !public/
 !public/favicon.ico
+!public/favicon-16x16.png
+!public/favicon-32x32.png
+!public/apple-touch-icon.png
 !tsconfig.json
 !vite.config.ts
 !server/
