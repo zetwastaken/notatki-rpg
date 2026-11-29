@@ -1,6 +1,7 @@
 import { access, lstat, mkdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import path from 'node:path'
+import { historyLimit } from './history.mjs'
 import {
   atomicWrite, HttpError, invalid, locate, missing, openFile, readLimited,
   relativePath, revision, serialQueue,
@@ -90,7 +91,8 @@ function parseOverlay(bytes, map) {
   const overlay = JSON.parse(bytes)
   if (overlay.schemaVersion !== 1 || overlay.mapId !== map.id
     || !Number.isSafeInteger(overlay.revision) || overlay.revision < 0
-    || !Array.isArray(overlay.features) || !Array.isArray(overlay.deleted)) throw new Error('Invalid overlay schema')
+    || !Array.isArray(overlay.features) || !Array.isArray(overlay.deleted)
+    || (overlay.history !== undefined && !Array.isArray(overlay.history))) throw new Error('Invalid overlay schema')
   const ids = new Set()
   for (const feature of overlay.features) {
     featureInput(feature, map)
@@ -189,14 +191,15 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
     }
   }
 
-  const publicOverlay = ({ schemaVersion, mapId, revision, features }) => ({
-    schemaVersion, mapId, revision,
+  const publicOverlay = ({ schemaVersion, mapId, revision, features, history = [] }) => ({
+    schemaVersion, mapId, revision, history,
     features: features.map(({ lastOperation, createdOperation, ...feature }) => feature),
   })
 
-  async function mutate(mapId, action, featureId, body) {
+  async function mutate(mapId, action, featureId, body, actor) {
     const map = getMap(mapId)
-    const { operationId, baseVersion, author } = body ?? {}
+    const { operationId, baseVersion } = body ?? {}
+    const author = actor?.name ?? body?.author
     if (!isUuid(featureId) || !isUuid(operationId)
       || (action !== 'create' && (!Number.isSafeInteger(baseVersion) || baseVersion < 1))) {
       throw invalid('Operacja wymaga identyfikatora i wersji zaznaczenia.')
@@ -222,25 +225,37 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
         if (!feature || feature.version !== baseVersion) throw reject()
       }
       const now = new Date().toISOString()
+      let current = feature
+      const changes = []
       if (action === 'delete') {
         overlay.features.splice(position, 1)
         overlay.deleted.push({ id: featureId, operationId, createdOperation: feature.createdOperation })
       } else {
-        const next = featureInput(body.feature, map)
+        const next = featureInput(actor ? { ...body.feature, color: actor.color } : body.feature, map)
         if (next.kind === 'area') checkEdges(next.coordinates)
         if (next.notePath && next.notePath !== feature?.notePath) await getNote(next.notePath)
         if (action === 'create') {
-          overlay.features.push({
+          current = {
             ...next, id: featureId, author: author.trim(), version: 1, createdAt: now, updatedAt: now,
             createdOperation: operationId, lastOperation: operationId,
-          })
+            ...(actor ? { createdBy: actor } : {}),
+          }
+          overlay.features.push(current)
         } else {
           if (next.kind !== feature.kind) throw invalid('Nie można zmienić typu zaznaczenia.')
-          overlay.features[position] = {
+          if (JSON.stringify(next.coordinates) !== JSON.stringify(feature.coordinates)) changes.push('Położenie lub kształt')
+          if (next.label !== feature.label) changes.push('Podpis')
+          if (next.notePath !== feature.notePath) changes.push('Powiązana notatka')
+          current = {
             ...feature, ...next, version: feature.version + 1, updatedAt: now, lastOperation: operationId,
+            ...(actor ? { editedBy: actor } : {}),
           }
+          overlay.features[position] = current
         }
       }
+      if (actor) overlay.history = [{
+        id: operationId, at: now, action, featureId, actor, kind: current.kind, label: current.label, changes,
+      }, ...(overlay.history ?? [])].slice(0, historyLimit)
       overlay.revision++
       const bytes = Buffer.from(JSON.stringify(overlay) + '\n')
       if (bytes.length > overlayLimit) throw new HttpError(413, 'Warstwa mapy osiągnęła limit rozmiaru.')

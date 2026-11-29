@@ -20,8 +20,9 @@ export function splitFrontmatter(source: string) {
 function wikiLink(raw: string, { path, index }: Context, embed: boolean) {
   const [destination, ...parts] = raw.split('|')
   const display = parts.join('|').trim()
-  const target = resolveLink(destination.trim(), path, index.notes, { wiki: true })
-  const attachment = target ? undefined : resolveLink(destination.trim(), path, index.assets, { wiki: true, note: false })
+  const options = { wiki: true, vaultPrefix: index.vaultPrefix }
+  const target = resolveLink(destination.trim(), path, index.notes, options)
+  const attachment = target ? undefined : resolveLink(destination.trim(), path, index.assets, { ...options, note: false })
   if (embed) {
     if (target) return `<span class="embed-slot" data-embed="${escape(target.path)}" data-fragment="${escape(target.fragment)}"></span>`
     if (attachment && /\.(png|jpe?g|webp|gif|avif)$/iu.test(attachment.path)) {
@@ -88,7 +89,7 @@ md.renderer.rules.highlight = (tokens, i) => `<mark>${escape(tokens[i].content)}
 md.renderer.rules.obsidian_tag = (tokens, i) => `<span class="tag">${escape(tokens[i].content)}</span>`
 md.renderer.rules.image = (tokens, i, _options, env: Context) => {
   const token = tokens[i]
-  const target = resolveLink(token.attrGet('src') ?? '', env.path, env.index.assets, { note: false })
+  const target = resolveLink(token.attrGet('src') ?? '', env.path, env.index.assets, { note: false, vaultPrefix: env.index.vaultPrefix })
   const alt = escape(md.renderer.renderInlineAsText(token.children ?? [], md.options, env))
   return target
     ? `<img src="${escape(assetUrl(target.path))}" alt="${alt}" loading="lazy">`
@@ -157,8 +158,9 @@ md.core.ruler.after('inline', 'public_notes', (state) => {
       if (child.type === 'link_open') {
         links.push(child)
         const href = child.attrGet('href') ?? ''
-        const resolved = resolveLink(href, env.path, env.index.notes)
-        const asset = resolved ? undefined : resolveLink(href, env.path, env.index.assets, { note: false })
+        const options = { vaultPrefix: env.index.vaultPrefix }
+        const resolved = resolveLink(href, env.path, env.index.notes, options)
+        const asset = resolved ? undefined : resolveLink(href, env.path, env.index.assets, { ...options, note: false })
         if (resolved) {
           child.attrSet('href', '#')
           child.attrSet('data-note', resolved.path)

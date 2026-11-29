@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, mkdir, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { mapsStore } from '../server/maps.mjs'
 import { notesStore } from '../server/notes.mjs'
+import { profilesStore } from '../server/profiles.mjs'
 import { resolveLink } from '../shared/links.mjs'
 import { fixturePng } from '../scripts/fixtures.mjs'
 
@@ -70,6 +71,31 @@ test('creating notes is exclusive and optional templates are private', async (t)
   assert.equal((await notes.list()).notes.length, 2)
 })
 
+test('players can create empty folders and nested notes only within the public tree', async (t) => {
+  const { root, players } = await vault(t)
+  const notes = notesStore(players, { assetDirectories: ['Załączniki'] })
+  const candidates = await Promise.allSettled([
+    notes.createFolder({ name: 'Łączność' }),
+    notes.createFolder({ name: 'ŁĄCZNOŚĆ'.normalize('NFD') }),
+  ])
+  assert.deepEqual(candidates[0], { status: 'fulfilled', value: { path: 'Łączność' } })
+  assert.equal(candidates[1].reason.status, 409)
+  const { path: child } = await notes.createFolder({ name: 'Raporty', folder: 'Łączność' })
+  assert.equal(child, 'Łączność/Raporty')
+  assert.ok((await lstat(path.join(players, child))).isDirectory())
+  assert.ok((await notes.list()).directories.includes(child))
+  const note = await notes.create({ name: 'Ślad', folder: child })
+  assert.equal(note.path, `${child}/Ślad.md`)
+  await assert.rejects(notes.createFolder({ name: 'ślad.MD', folder: child }), { status: 409 })
+  await assert.rejects(notes.createFolder({ name: 'Dwa/Nazwy', folder: child }), { status: 400 })
+  await assert.rejects(notes.createFolder({ name: '_map-overlays' }), { status: 400 })
+  await assert.rejects(notes.createFolder({ name: '.atlas-trash' }), { status: 400 })
+  await assert.rejects(notes.createFolder({ name: 'Prywatne', folder: '../' }), { status: 400 })
+  await assert.rejects(notes.createFolder({ name: 'Nowy', folder: 'Załączniki' }), { status: 404 })
+  await symlink(root, path.join(players, 'Obcy'))
+  await assert.rejects(notes.createFolder({ name: 'Nowy', folder: 'Obcy' }), { status: 404 })
+})
+
 test('parallel note saves compare revisions and safely replay the same text', async (t) => {
   const { players } = await vault(t)
   const notes = notesStore(players)
@@ -120,6 +146,48 @@ test('deleting a note respects revisions and preserves its original path and byt
 
 const config = [{ id: 'katedra', title: 'Katedra', source: 'Żółć.png', width: 1024, height: 1024 }]
 const feature = { kind: 'pin', coordinates: [84, 19], color: '#ab9876', label: 'Wieża', notePath: null }
+
+test('browser profiles persist and note and map history track the actual player and changes', async (t) => {
+  const { players, maps } = await vault(t)
+  const firstDevice = randomUUID()
+  const secondDevice = randomUUID()
+  const profiles = await profilesStore(players)
+  const first = await profiles.save(firstDevice, { name: 'Irena', color: '#5fdbe3' })
+  const second = await profiles.save(secondDevice, { name: 'Marek', color: '#f16381' })
+  const changed = await profiles.save(firstDevice, { name: 'Irka', color: '#779ef0' })
+  assert.equal(changed.id, first.id)
+  assert.notEqual(first.id, firstDevice)
+  const restarted = await profilesStore(players)
+  assert.deepEqual(restarted.identify(firstDevice), changed)
+  assert.deepEqual(restarted.identify(secondDevice), second)
+  assert.equal(restarted.identify(randomUUID()), null)
+  assert.deepEqual(restarted.list().map(Object.keys), [['id', 'name', 'color'], ['id', 'name', 'color']])
+
+  const notes = notesStore(players)
+  const note = await notes.create({ name: 'Ślad' }, first)
+  const firstEdit = await notes.update(note.path, { text: 'Znaleziono ślad\nBez zmian\n', baseRevision: note.revision }, first)
+  const next = { text: 'Drzwi otwarte\nBez zmian\n', baseRevision: firstEdit.revision }
+  const updated = await notes.update(note.path, next, second)
+  assert.deepEqual(await notes.update(note.path, next, second), updated)
+  await assert.rejects(notes.update(note.path, { ...next, text: 'Stara treść' }, first), { status: 409 })
+  const history = await notes.activity(note.path)
+  assert.deepEqual(history.map(({ actor, action }) => [actor.name, action]), [['Marek', 'update'], ['Irena', 'update'], ['Irena', 'create']])
+  assert.deepEqual(history[0].lines, [{ sign: '−', line: 1, text: 'Znaleziono ślad' }, { sign: '+', line: 1, text: 'Drzwi otwarte' }])
+
+  const store = await mapsStore(players, maps, config, notes.get)
+  const id = randomUUID()
+  const operationId = randomUUID()
+  const operation = { operationId, author: 'Inny podpis', feature }
+  const created = await store.mutate('katedra', 'create', id, operation, first)
+  assert.equal(created.features[0].color, first.color)
+  assert.deepEqual(created.features[0].createdBy, first)
+  assert.equal(created.history.length, 1)
+  const amended = await store.mutate('katedra', 'update', id, { operationId: randomUUID(), baseVersion: 1, feature: { ...feature, label: 'Nowy podpis' } }, second)
+  assert.deepEqual(amended.features[0].editedBy, second)
+  assert.equal(amended.features[0].color, second.color)
+  assert.deepEqual(amended.history[0].changes, ['Podpis'])
+  assert.deepEqual((await store.mutate('katedra', 'create', id, operation, first)).history, amended.history)
+})
 
 test('map features serialize, version independently and survive restart and request retries', async (t) => {
   const { players, maps } = await vault(t)
@@ -193,4 +261,25 @@ test('wikilinks, relative links, Unicode, anchors and ambiguity respect the publ
   assert.equal(resolveLink('../../MG.md', 'Miasto/Plan.md', files, wiki), undefined)
   assert.equal(resolveLink('.obsidian/Tajna', 'Dziennik.md', files, wiki), undefined)
   assert.equal(resolveLink('https://example.com/map.png', 'Dziennik.md', ['map.png'], { note: false }), undefined)
+})
+
+test('vault-relative links resolve from the configured public root and preserve heading fragments', () => {
+  const files = ['Opacus.md', 'Frakcje/Opacus.md', 'Frakcje/Arbitratorzy.md', 'Prywatne.md']
+  const from = 'Frakcje/Arbitratorzy.md'
+  const vaultPrefix = 'Notatki graczy'
+  const wiki = { wiki: true, vaultPrefix }
+  assert.deepEqual(resolveLink('Notatki graczy/Opacus#Centralne Miasto', from, files, wiki), {
+    path: 'Opacus.md', fragment: 'Centralne Miasto',
+  })
+  assert.deepEqual(resolveLink('NOTATKI GRACZY/Opacus#Wiszące Slumsy', from, files, wiki), {
+    path: 'Opacus.md', fragment: 'Wiszące Slumsy',
+  })
+  assert.deepEqual(resolveLink('Notatki%20graczy/Opacus.md#Wisz%C4%85ce%20Slumsy', from, files, { vaultPrefix }), {
+    path: 'Opacus.md', fragment: 'Wiszące Slumsy',
+  })
+  assert.deepEqual(resolveLink('Opacus#Wejście', from, files, wiki), { path: 'Frakcje/Opacus.md', fragment: 'Wejście' })
+  assert.equal(resolveLink('Notatki graczy/../Prywatne', from, files, wiki), undefined)
+  assert.equal(resolveLink('Prywatne/Opacus', from, files, wiki), undefined)
+  assert.equal(resolveLink('Notatki graczy/Tajne', from, files, wiki), undefined)
+  assert.equal(resolveLink('Notatki graczy/Opacus', from, files, { wiki: true }), undefined)
 })

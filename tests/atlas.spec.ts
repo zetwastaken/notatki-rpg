@@ -5,7 +5,8 @@ async function enter(page: Page, nick: string) {
   await page.goto('/')
   await page.getByLabel('Twój nick').fill(nick)
   await page.getByRole('button', { name: 'Wejdź' }).click()
-  await expect(page.locator('#map-title')).toHaveText('Katedra')
+  await expect(page.locator('#map-title')).toHaveText('Centralne miasto')
+  await expect(page.locator('#map-list button')).toHaveText(['Centralne miasto', 'Wiszące slumsy', 'Pływające slumsy'])
   await expect(page.locator('.map-source')).toBeVisible()
 }
 
@@ -32,8 +33,7 @@ async function create(page: Page, name: string) {
 
 async function replaceText(page: Page, text: string) {
   const editor = page.locator('.cm-content')
-  await editor.click()
-  await editor.press('ControlOrMeta+a')
+  await editor.selectText()
   await page.keyboard.insertText(text)
   await expect(editor).toContainText(text.split('\n').at(-1)!)
 }
@@ -45,6 +45,45 @@ async function mapTap(page: Page, x: number, y: number) {
   if (await page.evaluate(() => navigator.maxTouchPoints > 0)) await page.touchscreen.tap(position.x, position.y)
   else await page.mouse.click(position.x, position.y)
 }
+
+test('players create shared folders and put notes in a subfolder', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and mobile catalogs.')
+  const other = await browser.newContext({ baseURL })
+  const second = await other.newPage()
+  const folder = `Odprawa ${randomUUID().slice(0, 6)}`
+  const subfolder = `${folder}/Raporty`
+  const tree = page.locator('#notes-list')
+  const makeFolder = async (name: string, parent: string) => {
+    await page.getByRole('button', { name: /Nowy folder/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nowy folder' })
+    await dialog.getByLabel('Nazwa', { exact: true }).fill(name)
+    await dialog.getByLabel('Folder nadrzędny').selectOption(parent)
+    await dialog.getByRole('button', { name: 'Utwórz' }).click()
+    await expect(dialog).toBeHidden()
+  }
+  try {
+    await Promise.all([enter(page, 'Irena'), enter(second, 'Marek')])
+    await catalog(page)
+    await makeFolder(folder, '')
+    const parent = tree.locator(`details[data-folder="${folder}"]`)
+    await expect(parent).toHaveAttribute('open', '')
+    await expect(parent).toContainText('Pusty folder.')
+    await makeFolder('Raporty', folder)
+    const child = tree.locator(`details[data-folder="${subfolder}"]`)
+    await expect(child).toHaveAttribute('open', '')
+    await page.getByRole('button', { name: /Nowa notatka/ }).click()
+    await page.getByLabel('Nazwa', { exact: true }).fill('Pierwsza odprawa')
+    await page.getByRole('combobox', { name: 'Folder', exact: true }).selectOption(subfolder)
+    await page.getByRole('button', { name: 'Utwórz' }).click()
+    await expect(page.locator('#note-title')).toHaveText('Pierwsza odprawa')
+    await catalog(second)
+    const secondParent = second.locator(`#notes-list details[data-folder="${folder}"]`)
+    await secondParent.locator(':scope > summary').click()
+    const secondChild = secondParent.locator(`details[data-folder="${subfolder}"]`)
+    await secondChild.locator('summary').click()
+    await expect(secondChild.getByRole('button', { name: 'Pierwsza odprawa' })).toBeVisible()
+  } finally { await other.close() }
+})
 
 test('Markdown preview and editor work in portrait and landscape across two sessions', async ({ page, browser, baseURL }, info) => {
   const other = await browser.newContext({ baseURL })
@@ -60,8 +99,12 @@ test('Markdown preview and editor work in portrait and landscape across two sess
     await expect(preview.locator('.task input').first()).toBeChecked()
     await expect(preview.locator('img')).toHaveAttribute('width', '160')
     await expect(preview.locator('.embedded-note')).toContainText('Dolna brama.')
-    await preview.getByRole('link', { name: 'wejście do Katedry' }).click()
+    await expect(preview.getByRole('link', { name: 'wejście do Katedry' })).toBeVisible()
+    const terrace = preview.getByRole('link', { name: 'taras Katedry' })
+    await expect(terrace).toHaveAttribute('data-fragment', 'Taras')
+    await terrace.click()
     await expect(page.locator('#note-title')).toHaveText('Katedra')
+    await expect(page.locator('#taras')).toHaveText('Taras')
     const name = 'Raport ' + info.project.name + ' ' + randomUUID().slice(0, 6)
     await create(page, name)
     const viewport = page.viewportSize()!
@@ -174,7 +217,7 @@ test('draft and idempotent map operation recover after a lost connection', async
     await expect(second.locator('#note-preview')).toContainText('Szkic po utracie połączenia.')
 
     await page.getByRole('button', { name: 'Mapy', exact: true }).click()
-    await expect(page.locator('#map-title')).toHaveText('Katedra')
+    await expect(page.locator('#map-title')).toHaveText('Centralne miasto')
     const number = (await (await page.request.get('/api/maps/katedra/overlay')).json()).features.length
     let fail = true
     await page.route('**/api/maps/katedra/features', async (route) => {
@@ -258,6 +301,65 @@ test('confirmed note deletion removes the shared note and preserves the other pl
     await expect(second.locator('.cm-content')).toContainText('Niezapisany szkic Marka')
     await catalog(second)
     await expect(second.locator('#notes-list section')).toContainText(name)
+  } finally { await other.close() }
+})
+
+test('player colors preview, restore and identify changes across browsers', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers Chromium and mobile WebKit.')
+  const other = await browser.newContext({ baseURL })
+  const second = await other.newPage()
+  async function join(tab: Page, name: string, color: string) {
+    await tab.goto('/')
+    await tab.getByLabel('Twój nick').fill(name)
+    await tab.getByRole('button', { name: color, exact: true }).click()
+    await expect(tab.locator('#profile-preview-name')).toHaveText(name)
+    await tab.getByRole('button', { name: 'Wejdź' }).click()
+    await expect(tab.locator('#map-title')).toHaveText('Centralne miasto')
+  }
+  try {
+    await Promise.all([join(page, 'Irena', 'Cyjan'), join(second, 'Marek', 'Malina')])
+    await expect(page.locator('#nick-show .profile-dot')).toHaveCSS('background-color', 'rgb(95, 219, 227)')
+    await page.evaluate(() => localStorage.removeItem('atlas.player'))
+    await page.reload()
+    await expect(page.locator('#nick-name')).toHaveText('Irena')
+    await expect(page.locator('#profile-swatches button')).toHaveCount(18)
+    const name = 'Profil ' + randomUUID().slice(0, 6)
+    await create(page, name)
+    await replaceText(page, 'Znaleziono ślad')
+    await expect(page.locator('#note-status')).toHaveText('Zapisano')
+    await choose(second, name)
+    await second.getByRole('button', { name: 'Edycja', exact: true }).click()
+    await replaceText(second, 'Drzwi otwarte')
+    await expect(second.locator('#note-status')).toHaveText('Zapisano')
+    await page.getByRole('button', { name: 'Historia', exact: true }).click()
+    const history = page.locator('#note-history-list')
+    await expect(history).toContainText('Marek')
+    await expect(history).toContainText('Irena')
+    await expect(history.locator('details').first()).toHaveCSS('border-inline-start-color', 'rgb(241, 99, 129)')
+    await expect(history.locator('.activity-line code').first()).toHaveText('Znaleziono ślad')
+    await expect(history.locator('.activity-line code').nth(1)).toHaveText('Drzwi otwarte')
+    await page.locator('#note-history-close').click()
+
+    await page.getByRole('button', { name: 'Mapy', exact: true }).click()
+    await page.locator('#map-draw').click()
+    await page.locator('#draw-tools').getByRole('button', { name: 'Pinezka' }).click()
+    await mapTap(page, 0.48, 0.55)
+    await expect(page.locator('.atlas-pin').last().locator('.map-pin')).toHaveCSS('background-color', 'rgb(95, 219, 227)')
+    await second.getByRole('button', { name: 'Mapy', exact: true }).click()
+    await second.locator('.atlas-pin').last().click()
+    await second.getByRole('button', { name: 'Edytuj', exact: true }).click()
+    await second.getByLabel('Podpis').fill('Wejście')
+    await second.getByRole('button', { name: 'Zapisz zaznaczenie' }).click()
+    const pin = page.getByRole('button', { name: 'Wejście' })
+    await expect(pin.locator('.map-pin')).toHaveCSS('background-color', 'rgb(241, 99, 129)')
+    await pin.click()
+    await expect(page.locator('#feature-panel')).toContainText('Marek')
+
+    await second.getByRole('button', { name: 'Profil gracza' }).click()
+    await second.getByLabel('Własny kolor').fill('#bded5a')
+    await expect(second.locator('.profile-preview .profile-dot')).toHaveCSS('background-color', 'rgb(189, 237, 90)')
+    await second.getByRole('button', { name: 'Zapisz profil' }).click()
+    await expect(pin.locator('.map-pin')).toHaveCSS('background-color', 'rgb(189, 237, 90)')
   } finally { await other.close() }
 })
 

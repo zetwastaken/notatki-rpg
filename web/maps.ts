@@ -6,15 +6,11 @@ import {
   ApiError, button, element, errorMessage, noteName, readStorage, Reader, request,
   select, sortPolish, storedKeys, toggle, uuid, writeStorage,
 } from './common'
-import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Point, Shape } from './types'
+import { actionName, activityHeading, playerBadge } from './activity'
+import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Player, Point, Shape } from './types'
 
 const shapeNames = { pin: 'Pinezka', route: 'Trasa', area: 'Obszar', rectangle: 'Prostokąt' }
 const geomanShapes = { pin: 'Marker', route: 'Line', area: 'Polygon', rectangle: 'Rectangle' } as const
-const defaultColor = '#e1ad58'
-const palette = [
-  [defaultColor, 'Bursztyn'], ['#7fd4a6', 'Zieleń'], ['#81bddd', 'Błękit'],
-  ['#f08e80', 'Czerwień'], ['#c8a5e6', 'Fiolet'],
-]
 const operationKey = (id: string) => 'operation.' + id
 type Pending = { operation: Operation; problem?: string; current?: Feature | null }
 type Edit = { feature: Feature; layer: DrawLayer; moving: boolean }
@@ -62,7 +58,8 @@ export class MapsView {
   private configs: MapInfo[] = []
   private overlay?: Overlay
   private reader?: Reader<Overlay>
-  private records = new Map<string, { item: Feature; layer: DrawLayer }>()
+  private records = new Map<string, { item: Feature; layer: DrawLayer; color: string }>()
+  private historyKey = ''
   private outbox = new Map<string, Pending>()
   private sending = false
   private networkError?: string
@@ -77,7 +74,8 @@ export class MapsView {
   private needsFit = false
 
   constructor(
-    private root: HTMLElement, private nick: () => string, private index: () => NoteIndex,
+    private root: HTMLElement, private player: () => Player, private resolvePlayer: (player: Player) => Player,
+    private index: () => NoteIndex,
     private openNote: (path: string) => void,
   ) {
     this.mapElement = select(root, '#map-canvas')
@@ -286,11 +284,13 @@ export class MapsView {
     this.clearSelection()
     this.alerts.replaceChildren()
     this.tool = kind
+    const { color } = this.player()
     this.map.doubleClickZoom.disable()
     this.map.pm.enableDraw(geomanShapes[kind], {
       continueDrawing: false, tooltips: false, snappable: false, cursorMarker: false,
-      allowSelfIntersection: false, pathOptions: { color: defaultColor, weight: 3, fillOpacity: 0.2 },
-      markerStyle: { icon: icon(defaultColor), draggable: false },
+      allowSelfIntersection: false, pathOptions: { color, weight: 3, fillOpacity: 0.2 },
+      templineStyle: { color, weight: 3 }, hintlineStyle: { color, dashArray: '5 5' },
+      markerStyle: { icon: icon(color), draggable: false },
     })
     this.renderTools()
   }
@@ -354,9 +354,10 @@ export class MapsView {
     const shape = shapeFrom(layer, kind)
     if (!this.validShape(shape)) return
     const id = uuid()
+    const { name, color } = this.player()
     this.enqueue({
-      id, mapId: this.info.id, operationId: uuid(), action: 'create', author: this.nick(),
-      feature: { ...shape, color: defaultColor, label: '', notePath: null },
+      id, mapId: this.info.id, operationId: uuid(), action: 'create', author: name,
+      feature: { ...shape, color, label: '', notePath: null },
     })
   }
 
@@ -371,10 +372,17 @@ export class MapsView {
     return true
   }
 
-  private makeLayer(feature: Feature): DrawLayer {
-    const style: L.PathOptions = { color: feature.color, weight: 3, fillOpacity: 0.2 }
+  private featureColor(feature: Feature) {
+    const actor = feature.editedBy ?? feature.createdBy
+    return actor ? this.resolvePlayer(actor).color : feature.color
+  }
+
+  refreshColors() { this.paint() }
+
+  private makeLayer(feature: Feature, color: string): DrawLayer {
+    const style: L.PathOptions = { color, weight: 3, fillOpacity: 0.2 }
     if (feature.kind === 'pin') return L.marker(latLng(feature.coordinates), {
-      icon: icon(feature.color), title: feature.label || shapeNames.pin, alt: feature.label || shapeNames.pin,
+      icon: icon(color), title: feature.label || shapeNames.pin, alt: feature.label || shapeNames.pin,
     })
     const locations = feature.coordinates.map(latLng)
     if (feature.kind === 'rectangle') return L.rectangle(L.latLngBounds(locations), style)
@@ -394,23 +402,24 @@ export class MapsView {
       else if (operation.action === 'create' && !current) {
         items.set(operation.id, {
           ...operation.feature, id: operation.id, version: 0, author: operation.author,
-          createdAt: '', updatedAt: '',
+          createdAt: '', updatedAt: '', createdBy: this.player(),
         })
       } else if (operation.action === 'update' && current?.version === operation.baseVersion) {
-        items.set(operation.id, { ...current, ...operation.feature })
+        items.set(operation.id, { ...current, ...operation.feature, editedBy: this.player() })
       }
     }
     for (const [id, record] of this.records) {
       if (id === this.edit?.feature.id) continue
       const item = items.get(id)
-      if (!item || JSON.stringify(item) !== JSON.stringify(record.item)) {
+      if (!item || this.featureColor(item) !== record.color || JSON.stringify(item) !== JSON.stringify(record.item)) {
         this.layerGroup.removeLayer(record.layer)
         this.records.delete(id)
       }
     }
     for (const [id, item] of items) {
       if (this.records.has(id)) continue
-      const layer = this.makeLayer(item)
+      const color = this.featureColor(item)
+      const layer = this.makeLayer(item, color)
       layer.on('add', () => layer.getElement()?.setAttribute('data-feature-id', id))
       layer.addTo(this.layerGroup)
       layer.on('click', () => {
@@ -418,9 +427,10 @@ export class MapsView {
         this.selected = item.id
         this.renderDetails()
       })
-      this.records.set(id, { item, layer })
+      this.records.set(id, { item, layer, color })
     }
     if (!this.edit) this.renderDetails()
+    this.renderHistory()
     this.renderStatus()
   }
 
@@ -436,15 +446,23 @@ export class MapsView {
     if (!record) return
     const { item } = record
     const noteAvailable = item.notePath && this.index().notes.includes(item.notePath)
-    const detailKey = JSON.stringify([item, noteAvailable])
+    const creator = item.createdBy ? this.resolvePlayer(item.createdBy) : undefined
+    const editor = item.editedBy ? this.resolvePlayer(item.editedBy) : undefined
+    const detailKey = JSON.stringify([item, noteAvailable, creator, editor])
     if (this.details.dataset.feature === detailKey && this.details.querySelector('.feature-summary')) return
     this.details.dataset.feature = detailKey
     const title = element('div', 'feature-summary')
     const name = element('h3', '', item.label || shapeNames[item.kind])
-    const author = element('p', 'muted', `${shapeNames[item.kind]} · ${item.author}`)
+    const author = element('p', 'feature-attribution muted', 'Autor ')
+    author.append(playerBadge(creator?.name ?? item.author, creator?.color ?? item.color))
     const close = button('Zamknij', () => this.clearSelection(), 'quiet')
     title.append(element('div'), close)
     title.firstElementChild!.append(name, author)
+    if (editor) {
+      const edited = element('p', 'feature-attribution muted', 'Ostatnia edycja ')
+      edited.append(playerBadge(editor.name, editor.color))
+      title.firstElementChild!.append(edited)
+    }
     const actions = element('div', 'row wrap')
     if (item.notePath) {
       const link = button('Otwórz notatkę', () => this.openNote(item.notePath!))
@@ -473,17 +491,13 @@ export class MapsView {
     const label = element('input')
     label.maxLength = 150
     label.value = item.label
-    const color = element('select')
-    color.replaceChildren(...palette.map(([value, name]) => new Option(name, value)))
-    if (!palette.some(([value]) => value === item.color)) color.add(new Option('Bieżący kolor', item.color))
-    color.value = item.color
     const note = element('select')
     note.replaceChildren(new Option('Bez notatki', ''), ...[...this.index().notes].sort(sortPolish)
       .map((path) => new Option(`${noteName(path)} · ${path}`, path)))
     if (item.notePath && !this.index().notes.includes(item.notePath)) note.add(new Option('Notatka niedostępna', item.notePath))
     note.value = item.notePath ?? ''
     const fields = element('div', 'feature-fields')
-    for (const [caption, input] of [['Podpis', label], ['Kolor', color], ['Notatka', note]] as const) {
+    for (const [caption, input] of [['Podpis', label], ['Notatka', note]] as const) {
       const field = element('label', '', caption)
       field.append(input)
       fields.append(field)
@@ -532,10 +546,27 @@ export class MapsView {
       this.cancelEdit()
       this.enqueue({
         mapId: this.info.id, id: item.id, operationId: uuid(), action: 'update', baseVersion: item.version,
-        feature: { ...shape, color: color.value, label: label.value.trim(), notePath: note.value || null },
+        feature: { ...shape, color: this.player().color, label: label.value.trim(), notePath: note.value || null },
       })
     }
     this.details.replaceChildren(form)
+  }
+
+  private renderHistory() {
+    const events = (this.overlay?.history ?? []).map((change) => ({ change, actor: this.resolvePlayer(change.actor) }))
+    const key = JSON.stringify(events)
+    if (key === this.historyKey) return
+    this.historyKey = key
+    const list = select(this.root, '#map-history-list')
+    list.replaceChildren(...events.map(({ change, actor }) => {
+      const item = element('div', 'activity-card')
+      item.style.setProperty('--actor-color', actor.color)
+      const subject = change.label || shapeNames[change.kind]
+      item.append(activityHeading(change, actor, `${actionName[change.action]} · ${subject}`))
+      if (change.changes.length) item.append(element('p', 'muted', change.changes.join(' · ')))
+      return item
+    }))
+    if (!events.length) list.append(element('p', 'muted', 'Brak zarejestrowanych zmian.'))
   }
 
   private cancelEdit() {

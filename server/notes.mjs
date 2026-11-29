@@ -1,5 +1,6 @@
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { noteHistory } from './history.mjs'
 import {
   atomicWrite, HttpError, inDirectory, invalid, locate, missing, NOTE_LIMIT,
   openFile, readLimited, relativePath, revision, serialQueue,
@@ -13,6 +14,24 @@ const extension = (name) => path.posix.extname(name).toLowerCase()
 const normalizedCase = (name) => name.normalize('NFC').toLowerCase()
 const validRevision = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value)
 
+function entryName(value, kind) {
+  const noun = kind === 'note' ? 'notatki' : 'folderu'
+  if (typeof value !== 'string') throw invalid(`Podaj nazwę ${noun}.`)
+  const trimmed = value.trim()
+  const name = (kind === 'note' ? trimmed.replace(/\.md$/iu, '').trim() : trimmed).normalize('NFC')
+  const filename = kind === 'note' ? `${name}.md` : name
+  if (!name || name.length > 120 || Buffer.byteLength(filename) > 255
+    || /[<>:"/\\|?*\x00-\x1f\x7f]/u.test(name) || name.startsWith('.') || name.endsWith('.')) {
+    throw invalid(`Nazwa ${noun} zawiera niedozwolone znaki lub jest za długa.`)
+  }
+  return filename
+}
+
+const collision = () => new HttpError(409, 'W tym folderze istnieje już plik lub folder o tej nazwie.')
+async function checkName(parent, filename) {
+  if ((await readdir(parent)).some((entry) => normalizedCase(entry) === normalizedCase(filename))) throw collision()
+}
+
 function noteText(bytes) {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
@@ -24,6 +43,7 @@ function noteText(bytes) {
 const conflict = (current) => new HttpError(409, 'Ktoś zapisał nowszą wersję notatki.', { current })
 
 export function notesStore(root, config = {}) {
+  const vaultPrefix = config.vaultPrefix === undefined ? undefined : relativePath(config.vaultPrefix)
   const assetDirs = (config.assetDirectories ?? []).map((name) => relativePath(name))
   const templates = (config.templates ?? []).map(({ id, title, source }) => {
     source = relativePath(source)
@@ -40,11 +60,18 @@ export function notesStore(root, config = {}) {
   }
   const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
   const write = serialQueue()
+  const history = noteHistory(root)
 
   function noteName(value) {
     const name = relativePath(value)
     if (reserved(name) || extension(name) !== '.md') throw missing()
     return name
+  }
+
+  function publicFolder(value) {
+    const directory = relativePath(value, { root: true })
+    if (reserved(directory)) throw missing()
+    return directory
   }
 
   async function readNote(file, name) {
@@ -98,28 +125,19 @@ export function notesStore(root, config = {}) {
     return {
       notes: notes.sort(), directories: directories.sort(), assets: [...new Set(assets)].sort(),
       templates: templates.map(({ id, title }) => ({ id, title })),
+      ...(vaultPrefix ? { vaultPrefix } : {}),
     }
   }
 
-  async function create(body) {
+  async function create(body, actor) {
     const { folder = '', name, templateId } = body ?? {}
-    const directory = relativePath(folder, { root: true })
-    if (reserved(directory)) throw missing()
-    if (typeof name !== 'string') throw invalid('Podaj nazwę notatki.')
-    const base = name.trim().replace(/\.md$/iu, '').trim().normalize('NFC')
-    if (!base || base.length > 120 || /[<>:"/\\|?*\x00-\x1f\x7f]/u.test(base)
-      || base.startsWith('.') || base.endsWith('.')) {
-      throw invalid('Nazwa notatki zawiera niedozwolone znaki.')
-    }
-    const filename = `${base}.md`
-    const relative = directory ? `${directory}/${filename}` : filename
+    const directory = publicFolder(folder)
+    const filename = entryName(name, 'note')
+    const relative = noteName(directory ? `${directory}/${filename}` : filename)
     return write(`folder:${normalizedCase(directory)}`, async () => {
       const parent = await locate(root, directory, 'directory')
-      const collision = () => new HttpError(409, 'W tym folderze istnieje już plik o tej nazwie.')
-      const checkName = async () => {
-        if ((await readdir(parent)).some((entry) => normalizedCase(entry) === normalizedCase(filename))) throw collision()
-      }
-      await checkName()
+      const beforeCreate = () => checkName(parent, filename)
+      await beforeCreate()
       let bytes = Buffer.alloc(0)
       if (templateId !== undefined) {
         const template = templates.find(({ id }) => templateId === id)
@@ -128,13 +146,37 @@ export function notesStore(root, config = {}) {
         bytes = result.bytes
         noteText(bytes)
       }
+      const note = { path: relative, text: noteText(bytes), revision: revision(bytes) }
+      return write(`note:${normalizedCase(relative)}`, async () => {
+        await beforeCreate()
+        try {
+          await history.record(relative, null, note, 'create', actor, () =>
+            atomicWrite(path.join(parent, filename), bytes, { create: true, beforeCommit: beforeCreate }))
+        } catch (error) {
+          if (error.code === 'EEXIST') throw collision()
+          throw error
+        }
+        return note
+      })
+    })
+  }
+
+  async function createFolder(body) {
+    const { folder = '', name } = body ?? {}
+    const directory = publicFolder(folder)
+    const basename = entryName(name, 'folder')
+    const relative = publicFolder(directory ? `${directory}/${basename}` : basename)
+    return write(`folder:${normalizedCase(directory)}`, async () => {
+      const parent = await locate(root, directory, 'directory')
+      await checkName(parent, basename)
       try {
-        await atomicWrite(path.join(parent, filename), bytes, { create: true, beforeCommit: checkName })
+        await mkdir(path.join(parent, basename))
       } catch (error) {
         if (error.code === 'EEXIST') throw collision()
+        if (error.code === 'ENOENT') throw missing()
         throw error
       }
-      return { path: relative, text: noteText(bytes), revision: revision(bytes) }
+      return { path: relative }
     })
   }
 
@@ -147,7 +189,7 @@ export function notesStore(root, config = {}) {
     return write(`note:${normalizedCase(name)}`, () => loadNote(name))
   }
 
-  async function update(value, body) {
+  async function update(value, body, actor) {
     const name = noteName(value)
     const { text, baseRevision } = body ?? {}
     if (typeof text !== 'string' || !validRevision(baseRevision)) {
@@ -163,15 +205,16 @@ export function notesStore(root, config = {}) {
       // A lost response can be retried safely if the intended content is already on disk.
       if (note.revision === nextRevision) return note
       if (note.revision !== baseRevision) throw conflict(note)
-      await atomicWrite(file, bytes, { mode, beforeCommit: async () => {
+      const updated = { path: name, revision: nextRevision, text }
+      await history.record(name, note, updated, 'update', actor, () => atomicWrite(file, bytes, { mode, beforeCommit: async () => {
         const current = await loadNote(name)
         if (current.revision !== baseRevision) throw conflict(current)
-      } })
-      return { path: name, revision: nextRevision, text }
+      } }))
+      return updated
     })
   }
 
-  async function remove(value, body) {
+  async function remove(value, body, actor) {
     const name = noteName(value)
     const { baseRevision } = body ?? {}
     if (!validRevision(baseRevision)) throw invalid('Usunięcie wymaga wersji notatki.')
@@ -190,14 +233,24 @@ export function notesStore(root, config = {}) {
       try {
         const target = path.join(entry, name)
         await mkdir(path.dirname(target), { recursive: true })
-        const current = await loadNote(name)
-        if (current.revision !== baseRevision) throw conflict(current)
-        await rename(file, target)
+        await history.record(name, note, null, 'delete', actor, async () => {
+          const current = await loadNote(name)
+          if (current.revision !== baseRevision) throw conflict(current)
+          await rename(file, target)
+        })
       } catch (error) {
         await rm(entry, { recursive: true, force: true }).catch(() => {})
         if (error.code === 'ENOENT') throw missing()
         throw error
       }
+    })
+  }
+
+  async function activity(value) {
+    const name = noteName(value)
+    return write(`note:${normalizedCase(name)}`, async () => {
+      const note = await loadNote(name)
+      return history.list(name, note.revision)
     })
   }
 
@@ -208,5 +261,5 @@ export function notesStore(root, config = {}) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, create, get, update, remove, asset }
+  return { list, create, createFolder, get, update, remove, activity, asset }
 }

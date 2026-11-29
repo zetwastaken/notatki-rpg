@@ -52,6 +52,15 @@ export function uuid() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
+let browserToken = readStorage<string>('device')
+function deviceToken() {
+  if (!browserToken) {
+    browserToken = uuid()
+    writeStorage('device', browserToken)
+  }
+  return browserToken
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, readonly data: Record<string, unknown>) {
     super(typeof data.error === 'string' ? data.error : 'Błąd połączenia z serwerem.')
@@ -60,7 +69,7 @@ export class ApiError extends Error {
 
 export async function request<T>(url: string, method: string, payload: unknown): Promise<T> {
   const response = await fetch(url, {
-    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    method, headers: { 'Content-Type': 'application/json', 'X-Atlas-Device': deviceToken() }, body: JSON.stringify(payload),
     signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => ({})))

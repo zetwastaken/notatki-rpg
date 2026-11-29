@@ -51,6 +51,7 @@ const sample = [
   '# Dziennik wyprawy', '',
   '> [!note] Odprawa', '> Spotykamy się na Platformie.', '',
   'Sprawdź [[Miejsca/Katedra#Wejście|wejście do Katedry]] oraz [[Brakująca notatka]].', '',
+  'Zobacz też [[Notatki graczy/Miejsca/Katedra#Taras|taras Katedry]].', '',
   '==Zanotuj drogę powrotną==. #opacus %%Notatka tylko w źródle%%', '',
   '- [x] Odprawa', '- [ ] Znaleźć bezpieczną trasę', '',
   '| Miejsce | Stan |', '| --- | --- |', '| Katedra | Obserwacja |', '',
@@ -63,6 +64,7 @@ export async function seedFixtures(root) {
   const mapRoot = path.join(root, 'maps')
   const config = path.join(root, 'config')
   const playerConfig = {
+    vaultPrefix: 'Notatki graczy',
     assetDirectories: ['Załączniki'],
     templates: [{ id: 'wyprawa', title: 'Raport z wyprawy', source: '_templates/Raport.md' }],
   }

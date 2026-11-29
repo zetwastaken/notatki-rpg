@@ -17,7 +17,7 @@
         <button type="button" id="tab-maps" aria-controls="maps">Mapy</button>
         <button type="button" id="tab-notes" aria-controls="notes">Notatki</button>
       </nav>
-      <button type="button" id="nick-show" class="nick" aria-label="Zmień nick"><span aria-hidden="true">●</span><span id="nick-name"></span></button>
+      <button type="button" id="nick-show" class="nick" aria-label="Profil gracza"><span class="profile-dot" aria-hidden="true"></span><span id="nick-name"></span></button>
     </header>
     <div class="app-warning" id="app-warning" role="alert" hidden></div>
     <main id="workspace" hidden>
@@ -25,6 +25,7 @@
         <aside class="sidebar" id="maps-panel">
           <div class="sidebar-heading"><h2>Mapy Platformy</h2><button id="maps-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
           <div id="map-list" class="catalog"><p class="muted">Wczytywanie map…</p></div>
+          <details id="map-history" class="map-history"><summary>Historia mapy</summary><div id="map-history-list" class="activity-list"></div></details>
           <div class="sidebar-footer">
             <span class="layer-symbol" aria-hidden="true">◇</span>
             <div><strong>Warstwa graczy</strong><div class="muted">Wspólna dla całej drużyny</div></div>
@@ -63,7 +64,10 @@
         <aside class="sidebar" id="notes-panel">
           <div class="sidebar-heading"><h2>Katalog notatek</h2><button id="notes-hide" class="only-mobile quiet" type="button">Zamknij</button></div>
           <label class="search-label"><span class="sr-only">Szukaj po nazwie</span><input id="note-search" type="search" placeholder="Szukaj po nazwie"></label>
-          <button type="button" id="create-open" class="accent new-note">＋ Nowa notatka</button>
+          <div class="catalog-actions">
+            <button type="button" id="create-open" class="accent">＋ Nowa notatka</button>
+            <button type="button" id="create-folder-open">＋ Nowy folder</button>
+          </div>
           <div id="notes-list" class="catalog"></div>
         </aside>
         <div class="work-area notes-area">
@@ -79,6 +83,7 @@
             <span id="note-status" class="status" role="status"></span>
             <div class="row wrap">
               <button type="button" id="note-save" class="accent" hidden>Zapisz</button>
+              <button type="button" id="note-history-open" hidden>Historia</button>
               <button type="button" id="note-delete" class="danger" hidden>Usuń notatkę</button>
             </div>
           </div>
@@ -90,11 +95,15 @@
             <div id="note-editor"></div>
           </div>
         </div>
+        <dialog id="note-history" class="history-dialog" aria-labelledby="note-history-title">
+          <div class="row history-title"><h2 id="note-history-title">Historia notatki</h2><button type="button" id="note-history-close">Zamknij</button></div>
+          <div id="note-history-list" class="activity-list"></div>
+        </dialog>
         <dialog id="create-note" aria-labelledby="create-title">
           <form>
             <h2 id="create-title">Nowa notatka</h2>
             <label>Nazwa<input name="name" maxlength="123" required autocomplete="off" placeholder="Nazwa notatki"></label>
-            <label>Folder<select name="folder"></select></label>
+            <label><span data-parent-label>Folder</span><select name="folder"></select></label>
             <label data-template hidden>Szablon<select name="template"></select></label>
             <p class="form-error" role="alert"></p>
             <div class="row wrap"><button type="submit" class="accent">Utwórz</button><button type="button" data-close>Anuluj</button></div>
@@ -107,6 +116,15 @@
         <span class="brand-mark gate-mark" aria-hidden="true">✧</span>
         <h1 id="nick-title">Atlas Opacus</h1>
         <label>Twój nick<input id="nick-input" maxlength="32" required autocomplete="nickname" placeholder="Wpisz nick"></label>
+        <fieldset class="profile-colors">
+          <legend>Twój kolor</legend>
+          <div id="profile-swatches" class="profile-swatches"></div>
+          <label class="custom-color">Własny kolor<input type="color" id="profile-color"></label>
+        </fieldset>
+        <div id="profile-preview" class="profile-preview" aria-label="Podgląd koloru">
+          <span class="profile-dot" aria-hidden="true"></span><strong id="profile-preview-name">Twój nick</strong>
+          <span class="profile-sample-line" aria-hidden="true"></span>
+        </div>
         <p id="nick-error" class="form-error" role="alert"></p>
         <div class="row wrap"><button type="submit" id="nick-submit" class="accent">Wejdź</button><button type="button" id="nick-cancel" hidden>Anuluj</button></div>
       </form>

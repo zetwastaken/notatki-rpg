@@ -9,7 +9,8 @@ import {
   select, sortPolish, storedKeys, toggle, uuid, writeStorage,
 } from './common'
 import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
-import type { Note, NoteIndex } from './types'
+import { activityHeading } from './activity'
+import type { Note, NoteChange, NoteIndex, Player } from './types'
 
 export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
 type Draft = { text: string; baseRevision: string; mergeSource?: string }
@@ -73,6 +74,10 @@ export class NotesView {
   private readonly editButton: HTMLButtonElement
   private readonly saveButton: HTMLButtonElement
   private readonly deleteButton: HTMLButtonElement
+  private readonly historyButton: HTMLButtonElement
+  private readonly historyDialog: HTMLDialogElement
+  private historyReader?: Reader<NoteChange[]>
+  private historyKey = ''
   private readonly createDialog: HTMLDialogElement
   private readonly states = new Map<string, State>()
   private readonly embedReaders = new Map<string, Reader<Note>>()
@@ -85,7 +90,7 @@ export class NotesView {
   private previewKey?: { text: string; index: NoteIndex; path: string }
   private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string; missingDraft?: boolean }
 
-  constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>) {
+  constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>, private resolvePlayer: (player: Player) => Player) {
     this.list = select(root, '#notes-list')
     this.panel = select(root, '#notes-panel')
     this.search = select(root, '#note-search')
@@ -100,15 +105,20 @@ export class NotesView {
     this.editButton = select(root, '#note-edit')
     this.saveButton = select(root, '#note-save')
     this.deleteButton = select(root, '#note-delete')
+    this.historyButton = select(root, '#note-history-open')
+    this.historyDialog = select(root, '#note-history')
     this.createDialog = select(root, '#create-note')
     this.search.addEventListener('input', () => this.renderList())
     select(root, '#notes-show').addEventListener('click', () => this.showList(true))
     select(root, '#notes-hide').addEventListener('click', () => this.showList(false))
-    select(root, '#create-open').addEventListener('click', () => this.create())
+    select(root, '#create-open').addEventListener('click', () => this.create('note'))
+    select(root, '#create-folder-open').addEventListener('click', () => this.create('folder'))
     this.previewButton.addEventListener('click', () => this.mode(false))
     this.editButton.addEventListener('click', () => this.mode(true))
     this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
     this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
+    this.historyButton.addEventListener('click', () => this.openHistory())
+    select(root, '#note-history-close').addEventListener('click', () => this.historyDialog.close())
     for (const [label, before, after] of tools) {
       const control = button(label, () => this.insert(before, after))
       // Keep the editor selection and soft keyboard during toolbar clicks.
@@ -124,10 +134,10 @@ export class NotesView {
     this.render()
   }
 
-  setIndex(index: NoteIndex) {
+  setIndex(index: NoteIndex, revealFolder?: string) {
     if (this.index === index) return
     this.index = index
-    this.renderList()
+    this.renderList(revealFolder)
     this.render()
   }
 
@@ -138,7 +148,7 @@ export class NotesView {
     select(this.root, '#notes-show').setAttribute('aria-expanded', String(show))
   }
 
-  private renderList() {
+  private renderList(revealFolder?: string) {
     const filter = this.search.value.trim().normalize('NFC').toLowerCase()
     const notes = this.index.notes.filter((path) => noteName(path).toLowerCase().includes(filter))
     const folders = filter
@@ -162,9 +172,11 @@ export class NotesView {
         const details = element('details', 'folder')
         details.dataset.folder = folder
         details.open = Boolean(filter) || opened.has(folder) || Boolean(this.state?.path.startsWith(folder + '/'))
+          || revealFolder === folder || Boolean(revealFolder?.startsWith(folder + '/'))
         const summary = element('summary', '', folder.split('/').at(-1))
         details.append(summary)
         draw(details, folder)
+        if (details.childElementCount === 1) details.append(element('p', 'muted folder-empty', 'Pusty folder.'))
         host.append(details)
       }
     }
@@ -239,6 +251,58 @@ export class NotesView {
 
   retry() {
     for (const state of this.states.values()) if (state.draft && !state.timer) void this.save(state)
+  }
+
+  private openHistory() {
+    const note = this.state?.server
+    if (!note) return
+    this.historyReader = new Reader(`/api/notes/history?path=${encodeURIComponent(note.path)}`)
+    this.historyKey = ''
+    select(this.historyDialog, '#note-history-title').textContent = `Historia · ${noteName(note.path)}`
+    select(this.historyDialog, '#note-history-list').replaceChildren(element('p', 'muted', 'Wczytywanie historii…'))
+    this.historyDialog.showModal()
+    void this.refreshHistory()
+  }
+
+  async refreshHistory() {
+    const reader = this.historyReader
+    if (!reader || !this.historyDialog.open) return
+    const list = select(this.historyDialog, '#note-history-list')
+    try {
+      const events = (await reader.get()).map((event) => ({ event, actor: this.resolvePlayer(event.actor) }))
+      if (reader !== this.historyReader) return
+      const key = JSON.stringify(events)
+      if (this.historyKey === key) return
+      const firstLoad = !this.historyKey
+      this.historyKey = key
+      const expanded = new Set(Array.from(list.querySelectorAll<HTMLElement>('details[open]'), (item) => item.dataset.change))
+      list.replaceChildren(...events.map(({ event, actor }, index) => {
+        const card = element('details', 'activity-card')
+        card.dataset.change = event.id
+        card.style.setProperty('--actor-color', actor.color)
+        card.open = expanded.has(event.id) || (firstLoad && index === 0)
+        const summary = element('summary')
+        summary.append(activityHeading(event, actor))
+        if (event.added || event.removed) summary.append(element('span', 'muted', `+${event.added ?? 0} / −${event.removed ?? 0}`))
+        card.append(summary)
+        const diff = element('div', 'note-diff')
+        for (const line of event.lines) {
+          const row = element('div', 'activity-line')
+          row.append(element('span', 'diff-position', `${line.sign} ${line.line}`), element('code', '', line.text))
+          diff.append(row)
+        }
+        if (event.truncated) diff.append(element('p', 'muted', event.lines.length
+          ? 'Podgląd pokazuje fragment większej zmiany.' : 'Zmiana jest zbyt obszerna, aby pokazać różnice.'))
+        else if (!event.lines.length) diff.append(element('p', 'muted', 'Bez zmian w treści.'))
+        card.append(diff)
+        return card
+      }))
+      if (!events.length) list.append(element('p', 'muted', 'Brak zarejestrowanych zmian.'))
+    } catch (error) {
+      if (reader !== this.historyReader) return
+      this.historyKey = ''
+      list.replaceChildren(element('p', 'muted', errorMessage(error)))
+    }
   }
 
   private accept(state: State, note: Note) {
@@ -431,6 +495,8 @@ export class NotesView {
     this.saveButton.disabled = !state?.draft || Boolean(state.busy || state.composing || state.conflict || state.missing)
     this.deleteButton.hidden = !state?.server
     this.deleteButton.disabled = Boolean(state?.busy || state?.draft || state?.orphan || state?.composing)
+    this.historyButton.hidden = !state?.server
+    this.historyButton.disabled = state?.busy === 'delete'
   }
 
   private downloadDraft(state: State) {
@@ -556,25 +622,40 @@ export class NotesView {
     }
   }
 
-  private create() {
+  private create(kind: 'note' | 'folder') {
+    const isFolder = kind === 'folder'
     const form = select<HTMLFormElement>(this.createDialog, 'form')
     const folder = select<HTMLSelectElement>(form, '[name="folder"]')
     const template = select<HTMLSelectElement>(form, '[name="template"]')
     const name = select<HTMLInputElement>(form, '[name="name"]')
     const problem = select<HTMLElement>(form, '.form-error')
     const submit = select<HTMLButtonElement>(form, 'button[type="submit"]')
+    select(form, '#create-title').textContent = isFolder ? 'Nowy folder' : 'Nowa notatka'
+    select(form, '[data-parent-label]').textContent = isFolder ? 'Folder nadrzędny' : 'Folder'
     folder.replaceChildren(new Option('Katalog graczy', ''), ...[...this.index.directories].sort(sortPolish).map((path) => new Option(path, path)))
     template.replaceChildren(new Option('Pusta notatka', ''), ...this.index.templates.map(({ id, title }) => new Option(title, id)))
-    select(form, '[data-template]').hidden = !this.index.templates.length
+    select(form, '[data-template]').hidden = isFolder || !this.index.templates.length
     problem.textContent = ''
     name.value = ''
+    name.maxLength = isFolder ? 120 : 123
     form.onsubmit = async (event) => {
       event.preventDefault()
       submit.disabled = true
       problem.textContent = ''
       try {
+        const payload = { name: name.value, folder: folder.value }
+        if (isFolder) {
+          const created = await request<{ path: string }>('/api/notes/folders', 'POST', payload)
+          this.createDialog.close()
+          this.search.value = ''
+          const directories = [...new Set([...this.index.directories, created.path])]
+          this.setIndex({ ...this.index, directories }, created.path)
+          this.showList(true)
+          void this.refreshIndex().catch(() => {})
+          return
+        }
         const note = await request<Note>('/api/notes', 'POST', {
-          name: name.value, folder: folder.value, templateId: template.value || undefined,
+          ...payload, templateId: template.value || undefined,
         })
         this.createDialog.close()
         await this.open(note.path, '', note)

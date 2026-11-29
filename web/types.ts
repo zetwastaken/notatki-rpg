@@ -1,5 +1,12 @@
 export type Note = { path: string; text: string; revision: string }
+export type Player = { id: string; name: string; color: string }
+export type Change = { id: string; at: string; actor: Player; action: 'create' | 'update' | 'delete' }
+export type NoteChange = Change & {
+  lines: { sign: '+' | '−'; line: number; text: string }[]
+  added?: number; removed?: number; truncated: boolean
+}
 export type NoteIndex = {
+  vaultPrefix?: string
   directories: string[]
   notes: string[]
   assets: string[]
@@ -25,8 +32,11 @@ export type Feature = FeatureInput & {
   author: string
   createdAt: string
   updatedAt: string
+  createdBy?: Player
+  editedBy?: Player
 }
-export type Overlay = { mapId: string; revision: number; features: Feature[] }
+export type MapChange = Change & { featureId: string; kind: Shape['kind']; label: string; changes: string[] }
+export type Overlay = { mapId: string; revision: number; features: Feature[]; history?: MapChange[] }
 export type Operation = { mapId: string; id: string; operationId: string } & (
   | { action: 'create'; feature: FeatureInput; author: string }
   | { action: 'update'; feature: FeatureInput; baseVersion: number }

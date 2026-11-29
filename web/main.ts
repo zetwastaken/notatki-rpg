@@ -1,8 +1,9 @@
 import './styles.css'
-import { errorMessage, Reader, readStorage, select, writeStorage } from './common'
+import { errorMessage, Reader, readStorage, request, select, writeStorage } from './common'
 import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
-import type { MapInfo, NoteIndex } from './types'
+import { profileDialog } from './profile'
+import type { MapInfo, NoteIndex, Player } from './types'
 
 const app = select(document, '#app')
 const workspace = select(app, '#workspace')
@@ -12,14 +13,12 @@ const notesSection = select(app, '#notes')
 const mapsTab = select(app, '#tab-maps')
 const notesTab = select(app, '#tab-notes')
 const nickName = select(app, '#nick-name')
-const dialog = select<HTMLDialogElement>(app, '#nick-dialog')
-const nickForm = select<HTMLFormElement>(dialog, 'form')
-const nickInput = select<HTMLInputElement>(dialog, '#nick-input')
-const nickSubmit = select(dialog, '#nick-submit')
-const nickCancel = select<HTMLButtonElement>(dialog, '#nick-cancel')
-const nickError = select(dialog, '#nick-error')
+const profileButton = select(app, '#nick-show')
 
-let nick = readStorage<string>('nick') ?? ''
+let player = readStorage<Player>('player')
+let players: Player[] = []
+let profileVersion = 0
+const resolvePlayer = (actor: Player) => players.find(({ id }) => id === actor.id) ?? actor
 let maps: MapsView | undefined
 let notes: NotesView | undefined
 let index = emptyIndex
@@ -29,6 +28,25 @@ let renewed = false
 let storageProblem = false
 const indexReader = new Reader<NoteIndex>('/api/notes')
 const mapsReader = new Reader<MapInfo[]>('/api/maps')
+const playersReader = new Reader<Player[]>('/api/players')
+
+function remember(profile: Player) {
+  player = profile
+  writeStorage('player', profile)
+  nickName.textContent = profile.name
+  profileButton.style.setProperty('--actor-color', profile.color)
+}
+
+async function refreshPlayers() {
+  const version = profileVersion
+  const received = await playersReader.get()
+  if (version !== profileVersion || received === players) return
+  players = received
+  const current = player && resolvePlayer(player)
+  if (player && current && (current.name !== player.name || current.color !== player.color)) remember(current)
+  maps?.refreshColors()
+  notes?.refreshHistory()
+}
 
 async function refreshIndex() {
   index = await indexReader.get()
@@ -57,7 +75,8 @@ async function refresh() {
     const steps = await Promise.allSettled([
       refreshIndex(),
       mapsReader.get().then((value) => maps?.setMaps(value)),
-      maps.poll(), notes.poll(),
+      refreshPlayers(),
+      maps.poll(), notes.poll(), notes.refreshHistory(),
     ])
     const problem = steps.slice(0, 2).find((step) => step.status === 'rejected')
     const notice = storageProblem ? 'Pamięć przeglądarki jest niedostępna. Zapisz zmiany przed zamknięciem karty.'
@@ -74,11 +93,10 @@ async function refresh() {
 }
 
 function begin() {
-  nickName.textContent = nick
-  if (maps) return
+  if (!player || maps) return
   workspace.hidden = false
-  notes = new NotesView(notesSection, refreshIndex)
-  maps = new MapsView(mapSection, () => nick, () => index, (path) => {
+  notes = new NotesView(notesSection, refreshIndex, resolvePlayer)
+  maps = new MapsView(mapSection, () => player!, resolvePlayer, () => index, (path) => {
     show('notes')
     void notes?.open(path)
   })
@@ -87,30 +105,17 @@ function begin() {
   window.setInterval(() => void refresh(), 2000)
 }
 
-function askNick() {
-  nickInput.value = nick
-  nickSubmit.textContent = nick ? 'Zapisz nick' : 'Wejdź'
-  nickCancel.hidden = !nick
-  nickError.textContent = ''
-  dialog.showModal()
-}
+const showProfile = profileDialog(app, () => player, (profile) => {
+  profileVersion++
+  players = [...players.filter(({ id }) => id !== profile.id), profile]
+  remember(profile)
+  begin()
+  maps?.refreshColors()
+  notes?.refreshHistory()
+})
 mapsTab.onclick = () => show('maps')
 notesTab.onclick = () => show('notes')
-select(app, '#nick-show').onclick = askNick
-nickCancel.onclick = () => dialog.close()
-dialog.addEventListener('cancel', (event) => { if (!nick) event.preventDefault() })
-nickForm.onsubmit = (event) => {
-  event.preventDefault()
-  const value = nickInput.value.trim()
-  if (!value || /[\x00-\x1f\x7f]/u.test(value)) {
-    nickError.textContent = 'Podaj nick od 1 do 32 znaków.'
-    return
-  }
-  nick = value
-  writeStorage('nick', nick)
-  dialog.close()
-  begin()
-}
+profileButton.onclick = showProfile
 for (const name of ['online', 'pageshow', 'focus']) window.addEventListener(name, () => void refresh())
 document.addEventListener('visibilitychange', () => void refresh())
 window.addEventListener('atlas:storage-error', () => {
@@ -134,5 +139,15 @@ function updateViewport() {
 window.visualViewport?.addEventListener('resize', updateViewport)
 window.addEventListener('resize', updateViewport)
 updateViewport()
-if (nick) begin()
-else askNick()
+if (player && readStorage('device')) {
+  remember(player)
+  begin()
+} else if (readStorage('device')) {
+  player = undefined
+  void request<{ profile: Player | null }>('/api/profile', 'GET', undefined).then(({ profile }) => {
+    if (profile) {
+      remember(profile)
+      begin()
+    } else showProfile()
+  }).catch(showProfile)
+} else showProfile()

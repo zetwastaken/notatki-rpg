@@ -23,15 +23,21 @@ Na komputerze MG otwórz `http://localhost:3000`. Graczom podaj `http://<adres-I
 
 Każdy, kto może połączyć się z portem Atlasu, może edytować publiczne dane i wpisać dowolny nick. Udostępniaj port w zaufanej sieci lokalnej i unikaj przekierowywania go w routerze.
 
+W profilu przy nicku wybierzesz kolor z palety lub ustawisz własny. Atlas zapamiętuje profil po identyfikatorze zapisanym w przeglądarce dla tego adresu. Osobny profil przeglądarki, wyczyszczenie danych lub zmiana adresu będą wymagały ponownego ustawienia profilu.
+
+Mapy używają koloru ostatniego autora zmiany i pokazują autora oraz ostatniego edytora w szczegółach zaznaczenia. **Historia mapy** pokazuje zmiany zaznaczeń, a **Historia** w notatce pokazuje dodane i usunięte wiersze. Atlas zapisuje ostatnie 40 zmian na mapę i notatkę. Historia obejmuje działania wykonane w Atlasie od włączenia profili. Identyfikatory profili i historia są przechowywane w ukrytych plikach w katalogu graczy.
+
 ## Źródła map i notatki w Obsidianie
 
 - Ustaw `MAP_DIR` na katalog `RPG-Main/Opacus/Pliki/Platforma`, np. `RPG-Main` w iCloud Drive Obsidiana. Compose montuje ten katalog tylko do odczytu.
-- Ustaw `PLAYER_DIR` na uzgodniony wspólny katalog wewnątrz vaulta. Przed podłączeniem sprawdź dostępność kopii zapasowej i uprawnienia zapisu. Do plików wymaganych do kopii należą notatki Markdown i `_map-overlays/` w tym katalogu.
+- Ustaw `PLAYER_DIR` na uzgodniony wspólny katalog wewnątrz vaulta. Przed podłączeniem sprawdź dostępność kopii zapasowej i uprawnienia zapisu. Uwzględnij w kopii notatki, `_map-overlays/`, `.atlas-players.json`, `.atlas-history/` i `.atlas-trash/`.
 - `config/maps.json` udostępnia trzy PNG o logicznym rozmiarze 1024 × 1024. Nazwy źródeł są dopasowywane z uwzględnieniem normalizacji Unicode. Zachowaj ID map przy zmianie ich nazw wyświetlanych.
 - Aby udostępnić załączniki lub szablony, skopiuj `config/players.example.json` do `config/players.json`. Wpisz ścieżki względem `PLAYER_DIR`. Załączniki z wpisanych katalogów mogą być obrazami PNG, JPEG, WebP, GIF, AVIF lub PDF. Pliki szablonów są kopiowane przy tworzeniu notatki. Katalogi załączników i szablonów są wyłączone z drzewa notatek. Zmianę konfiguracji wczytasz przez `docker compose restart atlas`.
 - Obsidian otwiera dokładnie te pliki `.md`, które zapisuje Atlas. Zmiana na dysku pojawia się przy kolejnym odświeżeniu. To samo dotyczy zmian na mapach w dwóch przeglądarkach. Bezpieczne współdzielenie jednej notatki działa przez rewizje i ręczne scalanie. Unikaj dokonywania dwóch zapisów tej samej notatki jednocześnie w Obsidianie i Atlasie, ponieważ Obsidian działa poza kolejką serwera.
+- W katalogu notatek wybierz **Nowy folder**. Możesz utworzyć go w katalogu głównym graczy lub wewnątrz istniejącego folderu. Nowy folder pojawi się również w Obsidianie i na liście przy tworzeniu notatki.
 - **Usuń notatkę** przenosi plik do kosza w `PLAYER_DIR/.atlas-trash/`. Aby odzyskać notatkę, przenieś plik z powrotem do jego folderu w `PLAYER_DIR`. Kosz zachowuje pierwotną ścieżkę wewnątrz folderu z datą usunięcia. Na Macu skrót `⌘⇧.` pokazuje ukryte foldery w Finderze.
 - Podgląd obsługuje m.in. tabele, checklisty, tagi, YAML, callouty, wyróżnienia, komentarze, wikilinki, odwołania do nagłówków i bloków oraz osadzenia dostępnych notatek i obrazów. Więcej niż jedno dopasowanie nazwy wymaga podania ścieżki w wikilinku. Osadzenia mają limity głębokości i liczby oraz wykrywają cykle. Przykład tej składni znajduje się w testowym `Dziennik wyprawy.md`. Funkcje wtyczek Obsidiana, takich jak Dataview, pozostają poza zakresem.
+- Jeśli Obsidian zapisuje linki względem całego sejfu, ustaw `vaultPrefix` w `config/players.json` na ścieżkę `PLAYER_DIR` względem sejfu, np. `Notatki graczy`. Atlas rozpozna wtedy link `[[Notatki graczy/Opacus#Centralne Miasto]]` do nagłówka w udostępnionej notatce.
 
 ### Podmiana tła mapy
 

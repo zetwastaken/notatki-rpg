@@ -68,7 +68,6 @@ h2 { font-size: 1.45rem }
 .primary-nav button, .nick { background: transparent; border-color: transparent; white-space: nowrap }
 .primary-nav [aria-current="page"] { background: #333d33; border-color: #516452; color: var(--green) }
 .nick { justify-self: end; min-width: 44px; max-width: min(100%, 220px); display: flex; gap: .4rem; align-items: center }
-.nick > span:first-child { color: var(--green); font-size: .65rem }
 #nick-name { overflow: hidden; text-overflow: ellipsis }
 .workspace { display: grid; grid-template-columns: clamp(205px, 22vw, 282px) minmax(0, 1fr); height: 100%; min-height: 0; position: relative }
 .sidebar {
@@ -86,7 +85,9 @@ h2 { font-size: 1.45rem }
 .map-entry[aria-current] .map-glyph { border-color: var(--gold); background: #76603d }
 .folder { margin-inline-start: .25rem; padding-inline-start: .4rem; border-inline-start: 1px solid var(--line) }
 .folder summary { display: list-item; padding: .55rem .25rem; cursor: pointer; font-size: .9rem; overflow-wrap: anywhere }
-.new-note { align-self: stretch }
+.folder-empty { margin: 0 .25rem .55rem }
+.catalog-actions { display: flex; flex-wrap: wrap; gap: .4rem }
+.catalog-actions button { flex: 1 1 6.5rem; padding-inline: .5rem }
 .work-area { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
 .work-heading {
   display: flex; align-items: center; gap: .65rem; padding: .75rem clamp(.55rem, 2vw, 1.35rem);
@@ -206,6 +207,35 @@ dialog .form-error:empty { display: none }
 .form-error { color: var(--danger) }
 .gate-mark { width: 46px; height: 46px; font-size: 2.2rem }
 #nick-dialog h1 { font-size: clamp(2rem, 7vw, 2.8rem); color: var(--gold) }
+.profile-colors { padding: .55rem .65rem; min-width: 0; border: 1px solid var(--line); border-radius: .6rem }
+.profile-colors legend { padding: 0 .25rem; font-weight: 650 }
+.profile-swatches { display: grid; grid-template-columns: repeat(auto-fit, minmax(42px, 1fr)); gap: .3rem }
+.color-swatch { background: var(--swatch-color); border: 2px solid #223025; min-width: 0; min-height: 44px; padding: 0 }
+.color-swatch:hover, .color-swatch:focus-visible { background: var(--swatch-color) }
+.color-swatch[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: -4px }
+.custom-color { display: flex; align-items: center; justify-content: space-between; margin-top: .35rem }
+.custom-color input { width: 4rem; min-height: 39px; padding: .3rem }
+.profile-preview { display: flex; align-items: center; gap: .6rem; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: .5rem; min-width: 0 }
+.profile-preview strong { overflow-wrap: anywhere }
+.profile-dot, .player-badge::before { display: inline-block; flex: 0 0 auto; width: .8rem; height: .8rem; border: 1px solid #ffffff6b; border-radius: 50%; background: var(--actor-color, var(--green)) }
+.profile-sample-line { flex: 1 0 1.4rem; height: .25rem; border-radius: 1rem; background: var(--actor-color) }
+.player-badge { display: inline-flex; align-items: center; gap: .35rem; font-weight: 650; color: var(--ink); overflow-wrap: anywhere }
+.player-badge::before { content: ''; width: .65rem; height: .65rem }
+.history-dialog { width: min(40rem, calc(100% - 1.4rem)) }
+.history-title { justify-content: space-between; margin-bottom: .65rem; gap: .65rem }
+.activity-list { display: grid; gap: .45rem }
+.activity-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .55rem; min-width: 0 }
+.activity-heading time { white-space: nowrap }
+.activity-card { min-width: 0; padding: .35rem .55rem; border-radius: .4rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--actor-color); overflow-wrap: anywhere }
+.activity-card summary { cursor: pointer; padding: .25rem 0; min-height: 2.5rem }
+.activity-card summary .activity-heading { display: inline-flex }
+.note-diff { display: grid; gap: .15rem; margin-top: .35rem }
+.activity-line { display: flex; align-items: baseline; gap: .4rem; padding: .15rem .35rem; background: #0b160e80; border-inline-start: 2px solid var(--actor-color); min-width: 0 }
+.activity-line code { color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere }
+.diff-position { flex: 0 0 auto; font: .8rem monospace; color: var(--muted) }
+.map-history { min-height: 0; overflow: auto }
+.map-history summary { cursor: pointer; padding: .6rem .2rem; font-weight: 650 }
+.feature-attribution { margin-top: .25rem }
 @media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
   .only-mobile { display: inline-block; flex-shrink: 0 }
   .workspace { grid-template-columns: minmax(0,1fr) }

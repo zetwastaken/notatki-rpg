@@ -21,10 +21,10 @@ function clean(value) {
  * @param {string} raw
  * @param {string} from
  * @param {string[]} paths
- * @param {{wiki?: boolean, note?: boolean}} [options]
+ * @param {{wiki?: boolean, note?: boolean, vaultPrefix?: string}} [options]
  * @returns {{path: string, fragment: string} | undefined}
  */
-export function resolveLink(raw, from, paths, { wiki = false, note = true } = {}) {
+export function resolveLink(raw, from, paths, { wiki = false, note = true, vaultPrefix } = {}) {
   const hash = raw.indexOf('#')
   let target = (hash < 0 ? raw : raw.slice(0, hash)).trim()
   let fragment = hash < 0 ? '' : raw.slice(hash + 1)
@@ -37,13 +37,23 @@ export function resolveLink(raw, from, paths, { wiki = false, note = true } = {}
   if (!target) return note && fragment && paths.includes(from) ? { path: from, fragment } : undefined
   if (target.startsWith('/') || /^[a-z][a-z0-9+.-]*:/iu.test(target)) return
   if (note && !/\.md$/iu.test(target)) target += '.md'
-  const directory = from.split('/').slice(0, -1).join('/')
-  const explicitlyRelative = /^\.{1,2}\//u.test(target)
-  const local = clean(directory ? `${directory}/${target}` : target)
-  if (local === undefined) return
-  const candidates = [local]
-  const root = clean(target)
-  if (wiki && !explicitlyRelative && root && root !== local) candidates.push(root)
+  const parts = target.split('/')
+  const prefix = vaultPrefix?.split('/') ?? []
+  const vaultRelative = prefix.length > 0 && parts.length > prefix.length
+    && prefix.every((part, i) => fold(part) === fold(parts[i]))
+  const candidates = []
+  if (vaultRelative) {
+    const publicPath = clean(parts.slice(prefix.length).join('/'))
+    if (!publicPath) return
+    candidates.push(publicPath)
+  } else {
+    const directory = from.split('/').slice(0, -1).join('/')
+    const local = clean(directory ? `${directory}/${target}` : target)
+    if (local === undefined) return
+    candidates.push(local)
+    const root = wiki && !/^\.{1,2}\//u.test(target) ? clean(target) : undefined
+    if (root && root !== local) candidates.push(root)
+  }
   for (const candidate of candidates) {
     if (paths.includes(candidate)) return { path: candidate, fragment }
     const matches = paths.filter((value) => fold(value) === fold(candidate))

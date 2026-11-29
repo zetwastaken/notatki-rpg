@@ -4,6 +4,7 @@ import { pipeline } from 'node:stream/promises'
 import { checkedRoot, HttpError, missing, revision } from './files.mjs'
 import { notesStore } from './notes.mjs'
 import { mapsStore } from './maps.mjs'
+import { profilesStore } from './profiles.mjs'
 
 function unchanged(req, res, key) {
   const tag = `"${key}"`
@@ -39,6 +40,9 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     checkedRoot(playerRoot, 'PLAYER_ROOT'), checkedRoot(mapRoot, 'MAP_ROOT'),
   ])
   const notes = notesStore(players, playerConfig)
+  const profiles = await profilesStore(players)
+  const device = (req) => req.get('X-Atlas-Device')
+  const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
   const app = express()
   app.disable('x-powered-by')
@@ -57,6 +61,9 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   }, express.json({ limit: '3200kb' }))
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }))
+  app.get('/api/players', (req, res) => json(req, res, profiles.list()))
+  app.get('/api/profile', (req, res) => res.set('Cache-Control', 'no-store').json({ profile: actor(req) }))
+  app.put('/api/profile', async (req, res) => res.set('Cache-Control', 'no-store').json(await profiles.save(device(req), req.body)))
   app.get('/api/maps', async (req, res) => json(req, res, await maps.list()))
   app.get('/api/maps/:id/image', async (req, res) => {
     const { handle, version, size } = await maps.image(req.params.id)
@@ -64,20 +71,22 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   })
   app.get('/api/maps/:id/overlay', async (req, res) => json(req, res, await maps.overlay(req.params.id)))
   app.post('/api/maps/:id/features', async (req, res) => {
-    res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body))
+    res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req)))
   })
   app.patch('/api/maps/:id/features/:featureId', async (req, res) => {
-    res.json(await maps.mutate(req.params.id, 'update', req.params.featureId, req.body))
+    res.json(await maps.mutate(req.params.id, 'update', req.params.featureId, req.body, actor(req)))
   })
   app.delete('/api/maps/:id/features/:featureId', async (req, res) => {
-    res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body))
+    res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body, actor(req)))
   })
   app.get('/api/notes', async (req, res) => json(req, res, await notes.list()))
   app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
-  app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body)))
-  app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body)))
+  app.get('/api/notes/history', async (req, res) => json(req, res, await notes.activity(req.query.path)))
+  app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body, actor(req))))
+  app.post('/api/notes/folders', async (req, res) => res.status(201).json(await notes.createFolder(req.body)))
+  app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body, actor(req))))
   app.delete('/api/notes/file', async (req, res) => {
-    await notes.remove(req.query.path, req.body)
+    await notes.remove(req.query.path, req.body, actor(req))
     res.json({ deleted: true })
   })
   app.get('/api/assets', async (req, res) => {
