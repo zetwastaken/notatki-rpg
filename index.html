@@ -118,11 +118,22 @@
           <div id="note-message" class="note-message" aria-live="polite" hidden></div>
           <div id="note-preview" class="note-preview"></div>
           <div id="note-write" hidden>
-            <div id="markdown-tools" class="markdown-tools" aria-label="Formatowanie Markdown"></div>
+            <div class="markdown-tools">
+              <div class="editor-modes" role="group" aria-label="Widok edytora">
+                <button type="button" data-editor-mode="live" aria-pressed="true">Na żywo</button>
+                <button type="button" data-editor-mode="source" aria-pressed="false">Markdown</button>
+              </div>
+              <div id="markdown-tools" role="group" aria-label="Formatowanie Markdown"></div>
+            </div>
             <div id="merge-reference"></div>
             <div id="note-editor"></div>
           </div>
         </div>
+        <dialog id="wiki-picker" aria-labelledby="wiki-title">
+          <div class="row history-title"><h2 id="wiki-title">Wstaw link</h2><button type="button" data-close>Anuluj</button></div>
+          <input type="search" aria-label="Szukaj notatki do podlinkowania" placeholder="Nazwa lub folder notatki" autocomplete="off" autofocus>
+          <div id="wiki-results"></div>
+        </dialog>
         <dialog id="note-history" class="history-dialog" aria-labelledby="note-history-title">
           <div class="row history-title"><h2 id="note-history-title">Historia notatki</h2><button type="button" id="note-history-close">Zamknij</button></div>
           <div id="note-history-list" class="activity-list"></div>
@@ -151,6 +162,8 @@
       <dl class="shortcut-list">
         <div><dt><kbd>Esc</kbd></dt><dd>Zamknij panel lub anuluj rysowanie albo edycję kształtu</dd></div>
         <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Zapisz podczas edycji notatki lub zaznaczenia</dd></div>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dt><dd>Wstaw link do notatki</dd></div>
+        <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>B</kbd> / <kbd>I</kbd></dt><dd>Pogrubienie lub kursywa w notatce</dd></div>
       </dl>
     </dialog>
     <dialog id="nick-dialog" aria-labelledby="nick-title">

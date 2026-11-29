@@ -1,7 +1,7 @@
 import { basicSetup } from 'codemirror'
-import { markdown } from '@codemirror/lang-markdown'
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { EditorView, keymap } from '@codemirror/view'
-import { EditorState, Transaction } from '@codemirror/state'
+import { Compartment, EditorState, Prec, Transaction } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
 import {
@@ -9,6 +9,9 @@ import {
   select, sortPolish, storedKeys, uuid, writeStorage,
 } from './common'
 import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
+import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
+import { toggleInline, toggleLinePrefix } from './note-format'
+import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
 import { mobileSidebar } from './sidebar'
 import type { Note, NoteChange, NoteIndex, Player } from './types'
@@ -47,15 +50,11 @@ function draftPaths() {
   }))
 }
 const lf = (text: string) => text.replace(/\r\n?/gu, '\n')
-const tools = [
-  ['Nagłówek', '## ', ''], ['Pogrubienie', '**', '**'], ['Lista', '- ', ''],
-  ['Zadanie', '- [ ] ', ''], ['Wikilink', '[[', ']]'],
-] as const
 const highlighting = syntaxHighlighting(HighlightStyle.define([
-  { tag: tags.heading, color: '#edc17d', fontWeight: '700' },
-  { tag: [tags.link, tags.url], color: '#a8cde4' },
-  { tag: [tags.comment, tags.meta, tags.processingInstruction], color: '#acb9a9' },
-  { tag: tags.monospace, color: '#b0d1ad' },
+  { tag: tags.heading, class: 'md-heading' },
+  { tag: [tags.link, tags.url], class: 'md-link' },
+  { tag: [tags.comment, tags.meta, tags.processingInstruction], class: 'md-syntax' },
+  { tag: tags.monospace, class: 'md-code' },
   { tag: tags.strong, fontWeight: '700' },
   { tag: tags.emphasis, fontStyle: 'italic' },
 ]))
@@ -70,7 +69,9 @@ export class NotesView {
   private readonly preview: HTMLElement
   private readonly writePane: HTMLElement
   private readonly editorHost: HTMLElement
-  private readonly toolbar: HTMLElement
+  private readonly modes = new Compartment()
+  private editorMode = readStorage('markdownMode') === 'source' ? 'source' : 'live'
+  private readonly openWikiPicker: ReturnType<typeof wikiPicker>
   private readonly previewButton: HTMLButtonElement
   private readonly editButton: HTMLButtonElement
   private readonly saveButton: HTMLButtonElement
@@ -102,7 +103,7 @@ export class NotesView {
     this.preview = select(root, '#note-preview')
     this.writePane = select(root, '#note-write')
     this.editorHost = select(root, '#note-editor')
-    this.toolbar = select(root, '#markdown-tools')
+    this.openWikiPicker = wikiPicker(root)
     this.previewButton = select(root, '#note-view')
     this.editButton = select(root, '#note-edit')
     this.saveButton = select(root, '#note-save')
@@ -124,11 +125,41 @@ export class NotesView {
     this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
     this.historyButton.addEventListener('click', () => this.openHistory())
     select(root, '#note-history-close').addEventListener('click', () => this.historyDialog.close())
-    for (const [label, before, after] of tools) {
-      const control = button(label, () => this.insert(before, after))
+    const modeButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-editor-mode]')]
+    const showMode = () => modeButtons.forEach((control) =>
+      control.setAttribute('aria-pressed', String(control.dataset.editorMode === this.editorMode)))
+    for (const control of modeButtons) {
+      control.addEventListener('mousedown', (event) => event.preventDefault())
+      control.addEventListener('click', () => {
+        this.editorMode = control.dataset.editorMode === 'source' ? 'source' : 'live'
+        writeStorage('markdownMode', this.editorMode)
+        this.editor?.dispatch({ effects: this.modes.reconfigure(this.editorMode === 'live' ? liveMarkdown : []) })
+        showMode()
+      })
+    }
+    showMode()
+    const toolbar = select(root, '#markdown-tools')
+    const tools = [
+      { label: 'Link', shortcut: 'K', run: (view: EditorView) => this.link(view) },
+      { label: 'Pogrubienie', icon: 'B', shortcut: 'B', run: (view: EditorView) => toggleInline(view, '**') },
+      { label: 'Kursywa', icon: '𝑰', shortcut: 'I', run: (view: EditorView) => toggleInline(view, '*') },
+      { label: 'Wyróżnij', run: (view: EditorView) => toggleInline(view, '==') },
+      { label: 'Nagłówek', icon: 'H₂', run: (view: EditorView) => toggleLinePrefix(view, '## ') },
+      { label: 'Lista', icon: '•', run: (view: EditorView) => toggleLinePrefix(view, '- ') },
+      { label: 'Zadanie', icon: '☐', run: (view: EditorView) => toggleLinePrefix(view, '- [ ] ') },
+    ]
+    for (const { label, icon, shortcut, run } of tools) {
+      const control = button(icon ?? label, () => {
+        if (!this.editor || this.state?.composing) return
+        this.editor.focus()
+        run(this.editor)
+      })
+      if (icon) control.setAttribute('aria-label', label)
+      control.title = shortcut ? `${label} (Ctrl/⌘+${shortcut})` : label
+      if (shortcut) control.setAttribute('aria-keyshortcuts', `Control+${shortcut} Meta+${shortcut}`)
       // Keep the editor selection and soft keyboard during toolbar clicks.
       control.addEventListener('mousedown', (event) => event.preventDefault())
-      this.toolbar.append(control)
+      toolbar.append(control)
     }
     this.preview.addEventListener('click', (event) => {
       const link = (event.target as Element).closest<HTMLElement>('a[data-note]')
@@ -338,8 +369,16 @@ export class NotesView {
       state: EditorState.create({
         doc: lf(text),
         extensions: [
-          basicSetup, markdown(), highlighting, EditorView.lineWrapping, EditorView.theme({}, { dark: true }),
-          keymap.of([{ key: 'Mod-s', run: () => { void this.save(state, true); return true } }]),
+          basicSetup, markdown({ base: markdownLanguage, extensions: obsidianMarkdown }), frontmatterEnd,
+          highlighting, EditorView.lineWrapping, EditorView.theme({}, { dark: true }),
+          this.modes.of(this.editorMode === 'live' ? liveMarkdown : []),
+          wikiCompletion(state.path, () => this.index, (path) => this.readLinkedNote(path)),
+          Prec.high(keymap.of([
+            { key: 'Mod-s', run: () => { void this.save(state, true); return true } },
+            { key: 'Mod-k', run: (view) => this.link(view) },
+            { key: 'Mod-b', run: (view) => state.composing || toggleInline(view, '**') },
+            { key: 'Mod-i', run: (view) => state.composing || toggleInline(view, '*') },
+          ])),
           EditorView.contentAttributes.of({ 'aria-label': 'Treść notatki', spellcheck: 'true', autocapitalize: 'sentences' }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged || update.transactions.some((item) => item.annotation(Transaction.remote))) return
@@ -374,12 +413,15 @@ export class NotesView {
     })
   }
 
-  private insert(before: string, after: string) {
-    if (!this.editor) return
-    const { from, to } = this.editor.state.selection.main
-    const text = before + this.editor.state.sliceDoc(from, to) + after
-    this.editor.dispatch({ changes: { from, to, insert: text }, selection: { anchor: to + before.length } })
-    this.editor.focus()
+  private link(view: EditorView) {
+    if (this.state && !this.state.composing) this.openWikiPicker(view, this.state.path, () => this.index)
+    return true
+  }
+
+  private readLinkedNote(path: string) {
+    const reader = this.embedReaders.get(path) ?? new Reader<Note>(noteUrl(path))
+    this.embedReaders.set(path, reader)
+    return reader.get()
   }
 
   private syncEditor(text: string) {
@@ -599,11 +641,7 @@ export class NotesView {
       } else {
         const key = this.previewKey
         if (key?.path !== state.path || key.text !== text || key.index !== this.index) {
-          const pane = notePreview({ path: state.path, text, revision: '' }, this.index, (path) => {
-            const reader = this.embedReaders.get(path) ?? new Reader<Note>(noteUrl(path))
-            this.embedReaders.set(path, reader)
-            return reader.get()
-          })
+          const pane = notePreview({ path: state.path, text, revision: '' }, this.index, (path) => this.readLinkedNote(path))
           const heading = pane.querySelector(':scope > h1:first-child, :scope > .tag-row + h1')
           if (heading?.textContent?.trim().normalize('NFC') === noteName(state.path).normalize('NFC')) {
             heading.classList.add('note-title-anchor')

@@ -176,6 +176,18 @@ md.core.ruler.after('inline', 'public_notes', (state) => {
   }
 })
 
+export function noteHeadings(note: Note, index: NoteIndex) {
+  const tokens = md.parse(splitFrontmatter(note.text).body, { path: note.path, index })
+  return tokens.flatMap((token, i) => {
+    const id = token.attrGet('id')
+    if (token.type !== 'heading_open' || !id) return []
+    const inline = tokens[i + 1]
+    const label = inline.children?.map((part) => part.content).join('').trim() || inline.content || id
+    const fragment = slug(label) === id && !/[\[\]|\r\n]/u.test(label) ? label : id
+    return [{ fragment, label }]
+  })
+}
+
 function render(note: Note, index: NoteIndex) {
   const { body, yaml } = splitFrontmatter(note.text)
   const pane = element('div', 'prose')

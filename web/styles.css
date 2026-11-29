@@ -265,7 +265,6 @@ h2 { font-size: 1.45rem }
 #note-editor .cm-line { padding-inline: .55rem }
 #note-editor .cm-gutters { border-right: 1px solid var(--line); background: #32271d; color: #d5bd96 }
 #note-editor .cm-activeLine, #note-editor .cm-activeLineGutter { background-color: #352b20 }
-#note-editor .cm-selectionBackground, #note-editor .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: #425b49 }
 #note-editor .cm-cursor { border-color: var(--gold) }
 #note-editor .cm-panels, #note-editor .cm-tooltip { background: var(--sidebar); color: var(--ink) }
 .note-message { max-height: 37%; overflow: auto }
@@ -396,7 +395,6 @@ dialog .form-error:empty { display: none }
   .map-footer { min-height: 44px }
 }
 #app[data-compact]:has(#notes:not([hidden]) #note-write:not([hidden])) > .masthead { display: none }
-#app[data-compact] #note-write .markdown-tools { display: none }
 .sidebar-heading h2, .work-heading h1, dialog h2 { font-family: var(--display); font-weight: 700 }
 .folder > summary { color: #e6cfa5 }
 .draw-actions, .markdown-tools, .map-footer { background: #211b15 }
@@ -434,8 +432,6 @@ dialog .form-error:empty { display: none }
 .note-preview .prose pre code { background: transparent }
 .note-preview .prose .tag { background: #d9c1a0; color: #522c20; border-radius: 2px }
 .note-preview .prose img { border: 1px solid #a18460 }
-#note-editor .cm-selectionBackground,
-#note-editor .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: #604629 }
 dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
 
 @media (hover: hover) {

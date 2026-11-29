@@ -1,5 +1,6 @@
 import './styles.css'
 import './dark-theme.css'
+import './note-editor.css'
 import { errorMessage, Reader, readStorage, request, select, toggle, writeStorage } from './common'
 import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
