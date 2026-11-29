@@ -9,8 +9,7 @@ const lineLimit = 60
 const lineLength = 240
 const fileLimit = 6 * 1024 * 1024
 
-function noteDiff(before, after) {
-  const result = diffLines(before, after, { timeout: 100, maxEditLength: 4000 })
+function noteDiff(result) {
   if (!result) return { lines: [], truncated: true }
   let oldLine = 1
   let newLine = 1
@@ -36,6 +35,35 @@ function noteDiff(before, after) {
     if (!part.removed) newLine += part.count
   }
   return { lines, added, removed, truncated }
+}
+
+function traceAuthors(result, previous, id, retained) {
+  const runs = []
+  const append = (from, to, change) => {
+    const last = runs.at(-1)
+    if (last?.change === change && last.to + 1 === from) last.to = to
+    else runs.push({ from, to, change })
+  }
+  let oldLine = 1
+  let newLine = 1
+  let i = 0
+  for (const part of result ?? []) {
+    if (part.added) append(newLine, newLine + part.count - 1, id)
+    else if (!part.removed) {
+      const end = oldLine + part.count - 1
+      while (i < previous.length && previous[i].from <= end) {
+        const run = previous[i]
+        if (run.to >= oldLine && retained.has(run.change)) {
+          append(Math.max(run.from, oldLine) + newLine - oldLine, Math.min(run.to, end) + newLine - oldLine, run.change)
+        }
+        if (run.to > end) break
+        i++
+      }
+    }
+    if (!part.added) oldLine += part.count
+    if (!part.removed) newLine += part.count
+  }
+  return runs.slice(0, 20_000)
 }
 
 export function noteHistory(root) {
@@ -65,6 +93,11 @@ export function noteHistory(root) {
     return log.pending?.revision === currentRevision ? [log.pending.event, ...log.entries].slice(0, historyLimit) : log.entries
   }
 
+  function attribution(log, currentRevision) {
+    const saved = log.pending?.revision === currentRevision ? log.pending.authorship : log.authorship
+    return saved?.revision === currentRevision && Array.isArray(saved.runs) ? saved : undefined
+  }
+
   async function save(name, log) {
     await atomicWrite(filename(name), JSON.stringify(log) + '\n', { mode: 0o600 })
   }
@@ -74,23 +107,48 @@ export function noteHistory(root) {
     await mkdir(folder).catch((error) => {
       if (error.code !== 'EEXIST') throw error
     })
-    const previous = visible(await read(name), before?.revision ?? null)
+    const log = await read(name)
+    const previous = visible(log, before?.revision ?? null)
+    const priorAuthorship = attribution(log, before?.revision ?? null)
+    const normalize = (text) => (text ?? '').replace(/\r\n?/gu, '\n')
+    const result = diffLines(normalize(before?.text), normalize(after?.text), {
+      timeout: 100, maxEditLength: 4000, ignoreNewlineAtEof: true,
+    })
     const event = {
       id: randomUUID(), at: new Date().toISOString(), action, actor,
-      ...noteDiff(before?.text ?? '', after?.text ?? ''),
+      ...noteDiff(result),
+    }
+    const entries = [event, ...previous].slice(0, historyLimit)
+    const authorship = after && {
+      revision: after.revision,
+      runs: traceAuthors(result, priorAuthorship?.runs ?? [], event.id, new Set(entries.map(({ id }) => id))),
     }
     // A staged entry is visible only when the Markdown change reached disk.
-    const staged = { entries: previous, pending: { revision: after?.revision ?? null, event } }
+    const baseline = { entries: previous, authorship: priorAuthorship }
+    const staged = { ...baseline, pending: { revision: after?.revision ?? null, event, authorship } }
     await save(name, staged)
     try {
       await commit()
     } catch (error) {
-      await save(name, { entries: previous }).catch(() => {})
+      await save(name, baseline).catch(() => {})
       throw error
     }
-    const entries = [event, ...previous].slice(0, historyLimit)
-    await save(name, { entries }).catch((error) => console.error('Historia oczekuje na ponowny zapis.', error.code))
+    await save(name, { entries, authorship }).catch((error) => console.error('Historia oczekuje na ponowny zapis.', error.code))
   }
 
-  return { record, list: async (name, currentRevision) => visible(await read(name), currentRevision) }
+  return {
+    record,
+    list: async (name, currentRevision) => visible(await read(name), currentRevision),
+    authors: async (name, currentRevision) => {
+      const log = await read(name)
+      const events = visible(log, currentRevision)
+      const created = events.findIndex(({ action }) => action === 'create')
+      return {
+        revision: currentRevision,
+        runs: attribution(log, currentRevision)?.runs ?? [],
+        changes: (created < 0 ? events : events.slice(0, created + 1))
+          .map(({ id, at, actor, action }) => ({ id, at, actor, action })),
+      }
+    },
+  }
 }

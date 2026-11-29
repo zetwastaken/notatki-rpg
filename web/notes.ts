@@ -10,7 +10,8 @@ import {
 } from './common'
 import { notePreview, scrollToFragment, splitFrontmatter } from './markdown'
 import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
-import { toggleInline, toggleLinePrefix } from './note-format'
+import { noteTools } from './note-tools'
+import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-authors'
 import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
 import { mobileSidebar } from './sidebar'
@@ -49,7 +50,6 @@ function draftPaths() {
     catch { return [] }
   }))
 }
-const lf = (text: string) => text.replace(/\r\n?/gu, '\n')
 const highlighting = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.heading, class: 'md-heading' },
   { tag: [tags.link, tags.url], class: 'md-link' },
@@ -70,6 +70,8 @@ export class NotesView {
   private readonly writePane: HTMLElement
   private readonly editorHost: HTMLElement
   private readonly modes = new Compartment()
+  private readonly tools: ReturnType<typeof noteTools>
+  private readonly authorship: NoteAuthorship
   private editorMode = readStorage('markdownMode') === 'source' ? 'source' : 'live'
   private readonly openWikiPicker: ReturnType<typeof wikiPicker>
   private readonly previewButton: HTMLButtonElement
@@ -81,6 +83,7 @@ export class NotesView {
   private readonly historyDialog: HTMLDialogElement
   private historyReader?: Reader<NoteChange[]>
   private historyKey = ''
+  private historyTarget?: string
   private readonly createDialog: HTMLDialogElement
   private readonly states = new Map<string, State>()
   private readonly embedReaders = new Map<string, Reader<Note>>()
@@ -111,6 +114,7 @@ export class NotesView {
     this.historyButton = select(root, '#note-history-open')
     this.more = select(root, '#note-more')
     this.historyDialog = select(root, '#note-history')
+    this.authorship = new NoteAuthorship(root, resolvePlayer, (id) => this.openHistory(id))
     this.createDialog = select(root, '#create-note')
     this.search.addEventListener('input', () => this.renderList())
     select(root, '#create-open').addEventListener('click', () => this.create('note'))
@@ -138,29 +142,9 @@ export class NotesView {
       })
     }
     showMode()
-    const toolbar = select(root, '#markdown-tools')
-    const tools = [
-      { label: 'Link', shortcut: 'K', run: (view: EditorView) => this.link(view) },
-      { label: 'Pogrubienie', icon: 'B', shortcut: 'B', run: (view: EditorView) => toggleInline(view, '**') },
-      { label: 'Kursywa', icon: '𝑰', shortcut: 'I', run: (view: EditorView) => toggleInline(view, '*') },
-      { label: 'Wyróżnij', run: (view: EditorView) => toggleInline(view, '==') },
-      { label: 'Nagłówek', icon: 'H₂', run: (view: EditorView) => toggleLinePrefix(view, '## ') },
-      { label: 'Lista', icon: '•', run: (view: EditorView) => toggleLinePrefix(view, '- ') },
-      { label: 'Zadanie', icon: '☐', run: (view: EditorView) => toggleLinePrefix(view, '- [ ] ') },
-    ]
-    for (const { label, icon, shortcut, run } of tools) {
-      const control = button(icon ?? label, () => {
-        if (!this.editor || this.state?.composing) return
-        this.editor.focus()
-        run(this.editor)
-      })
-      if (icon) control.setAttribute('aria-label', label)
-      control.title = shortcut ? `${label} (Ctrl/⌘+${shortcut})` : label
-      if (shortcut) control.setAttribute('aria-keyshortcuts', `Control+${shortcut} Meta+${shortcut}`)
-      // Keep the editor selection and soft keyboard during toolbar clicks.
-      control.addEventListener('mousedown', (event) => event.preventDefault())
-      toolbar.append(control)
-    }
+    this.tools = noteTools(root, () => this.editor, () => Boolean(this.state?.composing), (view) => {
+      if (this.state) this.openWikiPicker(view, this.state.path, () => this.index)
+    })
     this.preview.addEventListener('click', (event) => {
       const link = (event.target as Element).closest<HTMLElement>('a[data-note]')
       if (!link?.dataset.note) return
@@ -284,11 +268,12 @@ export class NotesView {
     for (const state of this.states.values()) if (state.draft && !state.timer) void this.save(state)
   }
 
-  private openHistory() {
+  private openHistory(change?: string) {
     const note = this.state?.server
     if (!note) return
     this.historyReader = new Reader(`/api/notes/history?path=${encodeURIComponent(note.path)}`)
     this.historyKey = ''
+    this.historyTarget = change
     select(this.historyDialog, '#note-history-title').textContent = `Historia · ${noteName(note.path)}`
     select(this.historyDialog, '#note-history-list').replaceChildren(element('p', 'muted', 'Wczytywanie historii…'))
     this.historyDialog.showModal()
@@ -296,6 +281,7 @@ export class NotesView {
   }
 
   async refreshHistory() {
+    void this.authorship.refresh()
     const reader = this.historyReader
     if (!reader || !this.historyDialog.open) return
     const list = select(this.historyDialog, '#note-history-list')
@@ -305,13 +291,14 @@ export class NotesView {
       const key = JSON.stringify(events)
       if (this.historyKey === key) return
       const firstLoad = !this.historyKey
+      const target = events.some(({ event }) => event.id === this.historyTarget) ? this.historyTarget : undefined
       this.historyKey = key
       const expanded = new Set(Array.from(list.querySelectorAll<HTMLElement>('details[open]'), (item) => item.dataset.change))
       list.replaceChildren(...events.map(({ event, actor }, index) => {
         const card = element('details', 'activity-card')
         card.dataset.change = event.id
         card.style.setProperty('--actor-color', actor.color)
-        card.open = expanded.has(event.id) || (firstLoad && index === 0)
+        card.open = expanded.has(event.id) || (firstLoad && (target ? event.id === target : index === 0))
         const summary = element('summary')
         summary.append(activityHeading(event, actor))
         if (event.added || event.removed) summary.append(element('span', 'muted', `+${event.added ?? 0} / −${event.removed ?? 0}`))
@@ -319,6 +306,7 @@ export class NotesView {
         const diff = element('div', 'note-diff')
         for (const line of event.lines) {
           const row = element('div', 'activity-line')
+          row.dataset.sign = line.sign
           row.append(element('span', 'diff-position', `${line.sign} ${line.line}`), element('code', '', line.text))
           diff.append(row)
         }
@@ -329,6 +317,11 @@ export class NotesView {
         return card
       }))
       if (!events.length) list.append(element('p', 'muted', 'Brak zarejestrowanych zmian.'))
+      if (firstLoad && target) {
+        const card = Array.from(list.querySelectorAll<HTMLElement>('details')).find((item) => item.dataset.change === target)
+        card?.scrollIntoView({ block: 'nearest' })
+        card?.querySelector('summary')?.focus({ preventScroll: true })
+      }
     } catch (error) {
       if (reader !== this.historyReader) return
       this.historyKey = ''
@@ -358,6 +351,7 @@ export class NotesView {
 
   private mode(editing: boolean) {
     if (!this.state) return
+    if (!editing) this.tools.close()
     this.editing = editing
     this.render()
     if (editing) this.editor?.focus()
@@ -373,11 +367,10 @@ export class NotesView {
           highlighting, EditorView.lineWrapping, EditorView.theme({}, { dark: true }),
           this.modes.of(this.editorMode === 'live' ? liveMarkdown : []),
           wikiCompletion(state.path, () => this.index, (path) => this.readLinkedNote(path)),
+          this.tools.extension,
+          this.authorship.extension(),
           Prec.high(keymap.of([
             { key: 'Mod-s', run: () => { void this.save(state, true); return true } },
-            { key: 'Mod-k', run: (view) => this.link(view) },
-            { key: 'Mod-b', run: (view) => state.composing || toggleInline(view, '**') },
-            { key: 'Mod-i', run: (view) => state.composing || toggleInline(view, '*') },
           ])),
           EditorView.contentAttributes.of({ 'aria-label': 'Treść notatki', spellcheck: 'true', autocapitalize: 'sentences' }),
           EditorView.updateListener.of((update) => {
@@ -413,11 +406,6 @@ export class NotesView {
     })
   }
 
-  private link(view: EditorView) {
-    if (this.state && !this.state.composing) this.openWikiPicker(view, this.state.path, () => this.index)
-    return true
-  }
-
   private readLinkedNote(path: string) {
     const reader = this.embedReaders.get(path) ?? new Reader<Note>(noteUrl(path))
     this.embedReaders.set(path, reader)
@@ -429,12 +417,8 @@ export class NotesView {
     const old = this.editor.state.doc.toString()
     const desired = lf(text)
     if (old === desired) return
-    let from = 0
-    while (from < old.length && old[from] === desired[from]) from++
-    let end = 0
-    while (end < old.length - from && end < desired.length - from && old.at(-1 - end) === desired.at(-1 - end)) end++
     this.editor.dispatch({
-      changes: { from, to: old.length - end, insert: desired.slice(from, desired.length - end) },
+      changes: reconcileText(old, desired),
       annotations: [Transaction.remote.of(true), Transaction.addToHistory.of(false)],
     })
   }
@@ -665,6 +649,7 @@ export class NotesView {
       this.preview.replaceChildren(placeholder)
       this.previewKey = undefined
     }
+    this.authorship.update(state?.server, this.editing ? this.editor : undefined)
   }
 
   private create(kind: 'note' | 'folder') {

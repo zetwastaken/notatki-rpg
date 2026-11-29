@@ -82,6 +82,7 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   app.get('/api/notes', async (req, res) => json(req, res, await notes.list()))
   app.get('/api/notes/file', async (req, res) => json(req, res, await notes.get(req.query.path)))
   app.get('/api/notes/history', async (req, res) => json(req, res, await notes.activity(req.query.path)))
+  app.get('/api/notes/authors', async (req, res) => json(req, res, await notes.authors(req.query.path)))
   app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body, actor(req))))
   app.post('/api/notes/folders', async (req, res) => res.status(201).json(await notes.createFolder(req.body)))
   app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body, actor(req))))

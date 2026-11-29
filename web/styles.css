@@ -118,7 +118,7 @@ h2 { font-size: 1.45rem }
   background: #211c17;
 }
 .work-heading h1 { flex: 1 1 auto; min-width: 0; letter-spacing: -.022em }
-.draw-tools, .draw-actions, .markdown-tools { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; padding: .35rem .65rem; border-bottom: 1px solid var(--line) }
+.draw-tools, .draw-actions { display: flex; gap: .35rem; align-items: center; flex-wrap: wrap; padding: .35rem .65rem; border-bottom: 1px solid var(--line) }
 .draw-hint { color: var(--muted); font-size: .85rem }
 .map-stage {
   display: flex; flex: 1 1 auto; min-height: 0; position: relative; isolation: isolate;
@@ -255,10 +255,7 @@ h2 { font-size: 1.45rem }
 .embed-slot, .embedded-note { display: block }
 .embedded-note { border: 1px solid var(--line); border-radius: 8px; padding: .7rem; background: #1d241e }
 .embedded-title { display: block; margin-bottom: .4rem; color: var(--green); font-weight: 650 }
-#note-write { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0 }
-.markdown-tools { flex-wrap: nowrap; overflow: auto; flex: 0 0 auto }
-.markdown-tools button { white-space: nowrap }
-#note-editor { min-height: 0; flex: 1; overflow: hidden; background: #252018 }
+#note-editor { min-height: 0; min-width: 0; overflow: hidden; background: #252018 }
 #note-editor .cm-editor { height: 100%; color: var(--ink); font-size: 16px }
 #note-editor .cm-scroller { font-family: ui-monospace, Menlo, monospace; line-height: 1.6; overscroll-behavior: contain }
 #note-editor .cm-content { padding-block: .8rem 1.4rem; caret-color: var(--ink) }
@@ -397,7 +394,7 @@ dialog .form-error:empty { display: none }
 #app[data-compact]:has(#notes:not([hidden]) #note-write:not([hidden])) > .masthead { display: none }
 .sidebar-heading h2, .work-heading h1, dialog h2 { font-family: var(--display); font-weight: 700 }
 .folder > summary { color: #e6cfa5 }
-.draw-actions, .markdown-tools, .map-footer { background: #211b15 }
+.draw-actions, .map-footer { background: #211b15 }
 .map-stage::before {
   content: "";
   position: absolute;

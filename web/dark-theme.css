@@ -8,7 +8,7 @@
   --muted: #c5b49d;
 }
 
-:root[data-theme="dark"] :is(.masthead, .work-heading, .map-footer, .draw-actions, .markdown-tools) {
+:root[data-theme="dark"] :is(.masthead, .work-heading, .map-footer, .draw-actions) {
   background-color: #1b1814;
 }
 

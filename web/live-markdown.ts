@@ -121,6 +121,10 @@ function renderMarkdown(view: EditorView) {
         const padding = /^[ \t]*/u.exec(state.sliceDoc(to, line.to))![0].length
         hide(from, to + padding)
         return false
+      } else if (name === 'HorizontalRule') {
+        if (!reveal(from)) styleLines(from, to, 'md-live-rule')
+        hide(from, to)
+        return false
       } else if (name === 'Blockquote') styleLines(from, to, 'md-live-quote')
       else if (name === 'FencedCode' || name === 'CodeBlock') {
         styleLines(from, to, 'md-live-pre')

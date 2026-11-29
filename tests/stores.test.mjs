@@ -147,6 +147,25 @@ test('deleting a note respects revisions and preserves its original path and byt
 const config = [{ id: 'katedra', title: 'Katedra', source: 'Żółć.png', width: 1024, height: 1024 }]
 const feature = { kind: 'pin', coordinates: [84, 19], color: '#ab9876', label: 'Wieża', notePath: null }
 
+test('note authors follow unchanged lines and require a matching file revision', async (t) => {
+  const { players } = await vault(t)
+  const first = { id: randomUUID(), name: 'Irena', color: '#5fdbe3' }
+  const second = { id: randomUUID(), name: 'Marek', color: '#f16381' }
+  const store = notesStore(players)
+  const note = await store.create({ name: 'Autorzy' }, first)
+  const draft = await store.update(note.path, { text: 'Most\r\nTaras\r\nBrama\r\n', baseRevision: note.revision }, first)
+  const latest = await store.update(note.path, { text: 'Odprawa\nMost\nTaras\nWieża', baseRevision: draft.revision }, second)
+  const loaded = await notesStore(players).authors(note.path)
+  assert.equal(loaded.revision, latest.revision)
+  const names = new Map(loaded.changes.map((change) => [change.id, change.actor.name]))
+  assert.deepEqual(loaded.runs.map(({ from, to, change }) => [from, to, names.get(change)]),
+    [[1, 1, 'Marek'], [2, 3, 'Irena'], [4, 4, 'Marek']])
+  await writeFile(path.join(players, note.path), 'Zmiana poza Atlasem\n' + latest.text)
+  const outside = await store.authors(note.path)
+  assert.deepEqual(outside.runs, [])
+  assert.equal(outside.changes[0].actor.name, 'Marek')
+})
+
 test('browser profiles persist and note and map history track the actual player and changes', async (t) => {
   const { players, maps } = await vault(t)
   const firstDevice = randomUUID()

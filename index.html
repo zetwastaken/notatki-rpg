@@ -103,6 +103,7 @@
               </div>
             </div>
             <div class="note-actions">
+              <button type="button" id="note-authors-toggle" aria-pressed="false" aria-controls="note-authors" hidden>Autorzy</button>
               <button type="button" id="note-edit" class="accent" hidden>Edytuj</button>
               <button type="button" id="note-view" class="accent" hidden>Gotowe</button>
               <details class="more-actions" id="note-more" hidden>
@@ -116,17 +117,19 @@
             </div>
           </div>
           <div id="note-message" class="note-message" aria-live="polite" hidden></div>
+          <div id="note-authors" role="group" aria-label="Ostatni autorzy notatki" hidden></div>
           <div id="note-preview" class="note-preview"></div>
           <div id="note-write" hidden>
-            <div class="markdown-tools">
-              <div class="editor-modes" role="group" aria-label="Widok edytora">
-                <button type="button" data-editor-mode="live" aria-pressed="true">Na żywo</button>
-                <button type="button" data-editor-mode="source" aria-pressed="false">Markdown</button>
-              </div>
-              <div id="markdown-tools" role="group" aria-label="Formatowanie Markdown"></div>
+            <div class="editor-modes" role="group" aria-label="Widok edytora">
+              <button type="button" data-editor-mode="live" aria-pressed="true">Na żywo</button>
+              <button type="button" data-editor-mode="source" aria-pressed="false">Markdown</button>
             </div>
             <div id="merge-reference"></div>
             <div id="note-editor"></div>
+            <div class="markdown-tools">
+              <div id="markdown-tools" role="toolbar" aria-label="Narzędzia notatki"></div>
+              <div class="note-tool-panels"></div>
+            </div>
           </div>
         </div>
         <dialog id="wiki-picker" aria-labelledby="wiki-title">
@@ -164,6 +167,7 @@
         <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd></dt><dd>Zapisz podczas edycji notatki lub zaznaczenia</dd></div>
         <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>K</kbd></dt><dd>Wstaw link do notatki</dd></div>
         <div><dt><kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>B</kbd> / <kbd>I</kbd></dt><dd>Pogrubienie lub kursywa w notatce</dd></div>
+        <div><dt><kbd>Alt</kbd> + <kbd>F10</kbd></dt><dd>Przejdź do narzędzi notatki</dd></div>
       </dl>
     </dialog>
     <dialog id="nick-dialog" aria-labelledby="nick-title">

@@ -254,6 +254,14 @@ export function notesStore(root, config = {}) {
     })
   }
 
+  async function authors(value) {
+    const name = noteName(value)
+    return write(`note:${normalizedCase(name)}`, async () => {
+      const note = await loadNote(name)
+      return history.authors(name, note.revision)
+    })
+  }
+
   async function asset(value) {
     const name = relativePath(value)
     const type = assetTypes.get(extension(name))
@@ -261,5 +269,5 @@ export function notesStore(root, config = {}) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, create, createFolder, get, update, remove, activity, asset }
+  return { list, create, createFolder, get, update, remove, activity, authors, asset }
 }

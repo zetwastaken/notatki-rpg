@@ -5,6 +5,8 @@ export type NoteChange = Change & {
   lines: { sign: '+' | '−'; line: number; text: string }[]
   added?: number; removed?: number; truncated: boolean
 }
+export type AuthorRun = { from: number; to: number; change: string }
+export type NoteAuthors = { revision: string; runs: AuthorRun[]; changes: Change[] }
 export type NoteIndex = {
   vaultPrefix?: string
   directories: string[]
