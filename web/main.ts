@@ -5,6 +5,7 @@ import { errorMessage, Reader, readStorage, request, select, storedDeviceToken, 
 import { MapsView } from './maps'
 import { emptyIndex, NotesView } from './notes'
 import { profileDialog } from './profile'
+import { readShareTarget, shareLinks } from './share-links'
 import type { MapInfo, NoteIndex, Player } from './types'
 
 const campaignBackground = import.meta.glob<string>('./assets/campaign-background.jpg', {
@@ -27,6 +28,7 @@ const profileButton = select<HTMLButtonElement>(app, '#nick-show')
 const profileDialogElement = select<HTMLDialogElement>(app, '#nick-dialog')
 const shortcuts = select<HTMLDialogElement>(app, '#shortcuts')
 const themeButtons = Array.from(app.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'))
+const share = shareLinks(app)
 
 function displayTheme(preference: unknown) {
   const theme = preference === 'dark' ? 'dark' : 'light'
@@ -81,6 +83,7 @@ let index = emptyIndex
 let section: 'maps' | 'notes' = 'maps'
 let polling = false
 let renewed = false
+let sharedNote: { note: string; heading?: string } | undefined
 let storageProblem = false
 const indexReader = new Reader<NoteIndex>('/api/notes')
 const mapsReader = new Reader<MapInfo[]>('/api/maps')
@@ -129,7 +132,11 @@ async function refresh() {
   polling = true
   try {
     const steps = await Promise.allSettled([
-      refreshIndex(),
+      refreshIndex().finally(() => {
+        const target = sharedNote
+        sharedNote = undefined
+        if (target && section === 'notes') void notes?.open(target.note, target.heading, { shared: true })
+      }),
       mapsReader.get().then((value) => maps?.setMaps(value)),
       refreshPlayers(),
       maps.poll(), notes.poll(), notes.refreshHistory(),
@@ -151,12 +158,22 @@ async function refresh() {
 function begin() {
   if (!player || maps) return
   workspace.hidden = false
-  notes = new NotesView(notesSection, refreshIndex, resolvePlayer)
+  notes = new NotesView(notesSection, refreshIndex, resolvePlayer, share)
   maps = new MapsView(mapSection, () => player!, resolvePlayer, () => index, (path) => {
     show('notes')
     void notes?.open(path)
-  })
-  show(readStorage('last-section') === 'notes' ? 'notes' : 'maps')
+  }, share)
+  const target = readShareTarget(window.location.search)
+  if (target) {
+    if ('note' in target) {
+      renewed = true
+      sharedNote = target
+      show('notes')
+    } else {
+      maps.openShared(target)
+      show('maps')
+    }
+  } else show(readStorage('last-section') === 'notes' ? 'notes' : 'maps')
   void refresh()
   window.setInterval(() => void refresh(), 2000)
 }

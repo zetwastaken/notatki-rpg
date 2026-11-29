@@ -45,7 +45,9 @@ function findFragment(pane: HTMLElement, fragment: string) {
 }
 
 export function scrollToFragment(pane: HTMLElement, fragment: string) {
-  if (fragment) findFragment(pane, fragment)?.scrollIntoView({ block: 'start' })
+  const target = fragment ? findFragment(pane, fragment) : undefined
+  target?.scrollIntoView({ block: 'start' })
+  return target
 }
 
 function highlight(container: HTMLElement, needle: string, occurrence = 0, expectedCount?: number) {

@@ -18,7 +18,8 @@ import { activityHeading } from './activity'
 import { mobileSidebar } from './sidebar'
 import { noteSearch, type SearchTarget } from './note-search'
 import { historyDiff } from './note-history-diff'
-import type { Note, NoteChange, NoteIndex, Player } from './types'
+import type { ShareTarget } from './share-links'
+import type { Note, NoteChange, NoteIndex, Player, RestoreSide } from './types'
 
 export const emptyIndex: NoteIndex = { notes: [], directories: [], assets: [], templates: [] }
 type Draft = { text: string; baseRevision: string; mergeSource?: string }
@@ -30,7 +31,7 @@ type State = {
   orphan?: { key: string; draft: Draft }
   conflict?: Note
   timer?: number
-  busy?: 'save' | 'delete'
+  busy?: 'save' | 'delete' | 'restore'
   composing: boolean
   missing?: boolean
   problem?: string
@@ -84,6 +85,7 @@ export class NotesView {
   private readonly saveButton: HTMLButtonElement
   private readonly deleteButton: HTMLButtonElement
   private readonly historyButton: HTMLButtonElement
+  private readonly shareButton: HTMLButtonElement
   private readonly more: HTMLDetailsElement
   private readonly historyDialog: HTMLDialogElement
   private historyReader?: Reader<NoteChange[]>
@@ -96,17 +98,20 @@ export class NotesView {
   private state?: State
   private editor?: EditorView
   private editing = false
-  private fragment = ''
+  private fragment?: { id: string; shared: boolean }
   private notice = ''
-  private previewKey?: { text: string; index: NoteIndex; path: string }
+  private previewKey?: { text: string; index: NoteIndex; path: string; shareable: boolean }
   private messageKey?: { path: string; revision?: string; text?: string; draftKey?: string; missingDraft?: boolean }
   private navigation = 0
   private highlightedSearch = false
 
-  constructor(private root: HTMLElement, private refreshIndex: () => Promise<void>, private resolvePlayer: (player: Player) => Player) {
+  constructor(
+    private root: HTMLElement, private refreshIndex: () => Promise<void>, private resolvePlayer: (player: Player) => Player,
+    private share: (target: ShareTarget) => void,
+  ) {
     this.list = select(root, '#notes-list')
     this.showList = mobileSidebar(root, 'notes')
-    this.search = noteSearch(root, (path, target) => void this.open(path, '', undefined, target))
+    this.search = noteSearch(root, (path, target) => void this.open(path, '', { target }))
     this.title = select(root, '#note-title')
     this.message = select(root, '#note-message')
     this.status = select(root, '#note-status')
@@ -119,6 +124,7 @@ export class NotesView {
     this.saveButton = select(root, '#note-save')
     this.deleteButton = select(root, '#note-delete')
     this.historyButton = select(root, '#note-history-open')
+    this.shareButton = select(root, '#note-share')
     this.more = select(root, '#note-more')
     this.historyDialog = select(root, '#note-history')
     this.authorship = new NoteAuthorship(root, resolvePlayer, (id) => this.openHistory(id))
@@ -135,7 +141,13 @@ export class NotesView {
     this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
     this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
     this.historyButton.addEventListener('click', () => this.openHistory())
+    this.shareButton.addEventListener('click', () => {
+      if (this.state?.server) this.share({ note: this.state.path })
+    })
     select(root, '#note-history-close').addEventListener('click', () => this.historyDialog.close())
+    this.historyDialog.addEventListener('cancel', (event) => {
+      if (this.state?.busy === 'restore') event.preventDefault()
+    })
     const modeButtons = [...root.querySelectorAll<HTMLButtonElement>('[data-editor-mode]')]
     const showMode = () => modeButtons.forEach((control) =>
       control.setAttribute('aria-pressed', String(control.dataset.editorMode === this.editorMode)))
@@ -215,11 +227,14 @@ export class NotesView {
     }
   }
 
-  async open(path: string, fragment = '', initial?: Note, target?: SearchTarget) {
+  async open(path: string, fragment = '', { initial, target, shared = false }: {
+    initial?: Note; target?: SearchTarget; shared?: boolean
+  } = {}) {
     const navigation = ++this.navigation
     this.showList(false)
     this.notice = ''
-    this.fragment = fragment
+    this.fragment = fragment ? { id: fragment, shared } : undefined
+    this.preview.querySelector('.note-shared-target')?.classList.remove('note-shared-target')
     if (this.highlightedSearch) {
       this.highlightedSearch = false
       this.previewKey = undefined
@@ -250,7 +265,7 @@ export class NotesView {
     }
     if (initial) state.server = initial
     this.state = state
-    this.editing = Boolean(state.draft && !target)
+    this.editing = Boolean(state.draft && !target && !shared)
     writeStorage('last-note', path)
     this.renderList()
     this.render()
@@ -300,6 +315,7 @@ export class NotesView {
     this.historyKey = ''
     this.historyTarget = change
     select(this.historyDialog, '#note-history-title').textContent = `Historia · ${noteName(note.path)}`
+    select(this.historyDialog, '#note-history-status').textContent = ''
     select(this.historyDialog, '#note-history-list').replaceChildren(element('p', 'muted', 'Wczytywanie historii…'))
     this.historyDialog.showModal()
     void this.refreshHistory()
@@ -312,15 +328,18 @@ export class NotesView {
     const list = select(this.historyDialog, '#note-history-list')
     try {
       const events = (await reader.get()).map((event) => ({ event, actor: this.resolvePlayer(event.actor) }))
-      if (reader !== this.historyReader) return
-      const key = JSON.stringify(events)
+      if (reader !== this.historyReader || !this.historyDialog.open) return
+      const state = this.state
+      const current = state?.server?.revision
+      const blocked = !current || Boolean(state?.draft || state?.busy || state?.composing)
+      const key = JSON.stringify([events, current, blocked])
       if (this.historyKey === key) return
       const firstLoad = !this.historyKey
       const target = events.find(({ event }) => event.id === this.historyTarget
         || event.changeIds?.some((id) => id === this.historyTarget))?.event.id
       this.historyKey = key
       const expanded = new Set(Array.from(list.querySelectorAll<HTMLElement>(':scope > details[open]'), (item) => item.dataset.change))
-      const path = this.state?.path ?? ''
+      const path = state?.path ?? ''
       list.replaceChildren(...events.map(({ event, actor }, position) => {
         const card = element('details', 'activity-card')
         card.dataset.change = event.id
@@ -336,8 +355,9 @@ export class NotesView {
           const parts = element('details', 'note-history-parts')
           parts.append(element('summary', '', 'Pokaż zachowane fragmenty'))
           for (const part of [...event.parts].reverse()) parts.append(historyDiff(part, path, this.index))
-          card.append(element('p', 'muted', 'Z tej edycji zachowały się tylko fragmenty.'), parts)
+          card.append(element('p', 'muted', 'Podgląd pokazuje zachowane fragmenty tej edycji.'), parts)
         } else card.append(historyDiff(event, path, this.index))
+        card.append(this.historyVersions(event, current, blocked))
         return card
       }))
       if (!events.length) list.append(element('p', 'muted', 'Brak zarejestrowanych zmian.'))
@@ -350,6 +370,70 @@ export class NotesView {
       if (reader !== this.historyReader) return
       this.historyKey = ''
       list.replaceChildren(element('p', 'muted', errorMessage(error)))
+    }
+  }
+
+  private historyVersions(event: NoteChange, current: string | undefined, blocked: boolean) {
+    const options: RestoreSide[] = event.action === 'create' ? ['after']
+      : event.action === 'delete' ? ['before'] : ['before', 'after']
+    const actions = element('div', 'note-history-versions')
+    const buttons = element('div', 'row wrap')
+    actions.append(buttons)
+    const missing = options.filter((side) => !event.versions?.[side])
+    for (const side of options) {
+      const revision = event.versions?.[side]
+      if (!revision) continue
+      const label = side === 'before' ? 'sprzed zmiany' : 'po zmianie'
+      const control = button(revision === current ? `Bieżąca wersja · ${side === 'before' ? 'Przed' : 'Po'}`
+        : `Przywróć wersję ${label}`, () => void this.restoreVersion(event.id, side, revision))
+      control.disabled = blocked || revision === current
+      if (revision === current) control.classList.add('quiet')
+      buttons.append(control)
+    }
+    if (missing.length) {
+      const message = missing.length === options.length ? 'Pełna wersja tej notatki jest niedostępna.'
+        : missing[0] === 'before' ? 'Pełna wersja sprzed zmiany jest niedostępna.' : 'Pełna wersja po zmianie jest niedostępna.'
+      actions.append(element('p', 'muted', message))
+    }
+    return actions
+  }
+
+  private async restoreVersion(changeId: string, side: RestoreSide, targetRevision: string) {
+    const state = this.state
+    const baseRevision = state?.server?.revision
+    if (!state || !baseRevision || state.draft || state.busy || state.composing || baseRevision === targetRevision) return
+    const label = side === 'before' ? 'sprzed tej zmiany' : 'po tej zmianie'
+    if (!window.confirm(`Przywrócić wersję ${label}? Obecna treść pozostanie w historii.`)) return
+    const status = select(this.historyDialog, '#note-history-status')
+    const close = select<HTMLButtonElement>(this.historyDialog, '#note-history-close')
+    state.busy = 'restore'
+    this.renderStatus()
+    close.disabled = true
+    this.historyDialog.querySelectorAll<HTMLButtonElement>('.note-history-versions button').forEach((control) => { control.disabled = true })
+    status.textContent = 'Przywracanie wersji…'
+    let restored = false
+    try {
+      const note = await request<Note>(`/api/notes/restore?path=${encodeURIComponent(state.path)}`, 'POST', {
+        changeId, side, baseRevision, targetRevision,
+      })
+      this.accept(state, note)
+      this.notice = status.textContent = 'Przywrócono wersję z historii.'
+      restored = true
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.data.current) {
+        this.accept(state, error.data.current as Note)
+        status.textContent = 'Notatka zmieniła się w międzyczasie. Sprawdź aktualną historię przed przywróceniem.'
+      } else status.textContent = errorMessage(error)
+    } finally {
+      state.busy = undefined
+      state.reader.invalidate()
+      this.render()
+      close.disabled = false
+      if (this.historyReader) this.historyReader = new Reader(this.historyReader.url)
+      this.historyKey = ''
+      this.historyTarget = undefined
+      await this.refreshHistory()
+      if (restored) this.historyDialog.querySelector<HTMLElement>('.activity-card > summary')?.focus()
     }
   }
 
@@ -538,10 +622,12 @@ export class NotesView {
   private renderStatus() {
     const state = this.state
     const problem = state?.mutationProblem ?? state?.problem
-    const status = state?.conflict ? 'Konflikt' : state?.busy === 'delete' ? 'Przenoszenie do kosza…' : state?.busy ? 'Zapisywanie…' : problem
+    const status = state?.conflict ? 'Konflikt' : state?.busy === 'delete' ? 'Przenoszenie do kosza…'
+      : state?.busy === 'restore' ? 'Przywracanie…' : state?.busy ? 'Zapisywanie…' : problem
       ?? (this.notice || (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : ''))
     this.status.textContent = status
     this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
+    select(this.historyDialog, '#note-history-guard').hidden = !state?.draft
     this.saveButton.hidden = !state?.draft
     this.saveButton.disabled = !state?.draft || Boolean(state.busy || state.composing || state.conflict || state.missing)
     this.deleteButton.hidden = !state?.server
@@ -630,6 +716,8 @@ export class NotesView {
     this.editButton.hidden = !ready || this.editing
     this.previewButton.hidden = !ready || !this.editing
     this.more.hidden = !ready
+    this.shareButton.hidden = !state?.server
+    this.shareButton.disabled = state?.busy === 'delete'
     this.writePane.hidden = !this.editing || !ready
     this.preview.hidden = this.editing && ready
     this.renderMessage(state)
@@ -650,21 +738,42 @@ export class NotesView {
         this.syncEditor(text)
       } else {
         const key = this.previewKey
-        if (key?.path !== state.path || key.text !== text || key.index !== this.index) {
+        const shareable = state.server?.text === text
+        if (key?.path !== state.path || key.text !== text || key.index !== this.index || key.shareable !== shareable) {
           const pane = notePreview({ path: state.path, text, revision: '' }, this.index, (path) => this.readLinkedNote(path))
           const heading = pane.querySelector(':scope > h1:first-child, :scope > .tag-row + h1')
           if (heading?.textContent?.trim().normalize('NFC') === noteName(state.path).normalize('NFC')) {
             heading.classList.add('note-title-anchor')
             heading.setAttribute('aria-hidden', 'true')
           }
+          if (shareable) {
+            for (const heading of pane.querySelectorAll<HTMLElement>(':is(h1,h2,h3,h4,h5,h6)[id]:not(.note-title-anchor)')) {
+              const name = heading.textContent!.trim()
+              const copy = button('', () => this.share({ note: state.path, heading: heading.id }), 'note-heading-share')
+              const label = name ? `Kopiuj link do nagłówka „${name}”` : 'Kopiuj link do nagłówka'
+              copy.setAttribute('aria-label', label)
+              copy.title = label
+              if (name) heading.setAttribute('aria-label', name)
+              heading.append(copy)
+            }
+          }
           this.preview.replaceChildren(pane)
-          this.previewKey = { path: state.path, text, index: this.index }
+          this.previewKey = { path: state.path, text, index: this.index, shareable }
         }
         const pane = this.preview.querySelector<HTMLElement>(':scope > .prose')
         if (pane) authorshipPreview = { pane, text }
         if (this.fragment) {
-          scrollToFragment(this.preview, this.fragment)
-          this.fragment = ''
+          const { id, shared } = this.fragment
+          this.fragment = undefined
+          const target = scrollToFragment(this.preview, id)
+          if (shared && target && !target.classList.contains('note-title-anchor')) {
+            target.classList.add('note-shared-target')
+            target.tabIndex = -1
+            target.focus({ preventScroll: true })
+          } else if (shared && !target) {
+            this.notice = 'Nagłówek z linku jest już niedostępny.'
+            this.renderStatus()
+          }
         }
       }
     } else {
@@ -716,7 +825,7 @@ export class NotesView {
           ...payload, templateId: template.value || undefined,
         })
         this.createDialog.close()
-        await this.open(note.path, '', note)
+        await this.open(note.path, '', { initial: note })
         this.mode(true)
         await this.refreshIndex()
       } catch (error) { problem.textContent = errorMessage(error) }

@@ -51,6 +51,10 @@ Profile służą do przypisywania kolorów i autorstwa. Każda osoba z dostępem
 - **Profile** — wybrany profil wraca na tej samej przeglądarce i pod tym samym adresem aplikacji. Jeśli lista profili jest włączona, na nowym urządzeniu wybierz ponownie ten sam profil, aby zachować kolor i autorstwo. Motyw jasny lub ciemny zapisuje się w przeglądarce.
 - **PDF** — w menu **⋯** katalogu notatek wybierz **Eksportuj wiedzę do PDF**. Plik zawiera spis treści, odnośniki wewnętrzne, notatki rozpoczynające się od nowych stron oraz mapy z naniesionymi zaznaczeniami.
 
+W menu **⋯** notatki lub zaznaczenia wybierz **Kopiuj link**. Przycisk **#** w podglądzie kopiuje link do konkretnego nagłówka. Osoba, która otworzy link z czatu, trafi we wskazane miejsce po wybraniu profilu. Jeśli używasz `localhost`, aplikacja poprosi o adres serwera używany przez drużynę.
+
+W **Historii** rozwiń wpis i sprawdź podgląd **Przed / Po**. Jeśli pełna treść jest dostępna, możesz przywrócić wybraną wersję. Przywrócenie zapisuje się jako osobny wpis, z którego można wrócić do poprzedniej treści.
+
 ## Pliki i kopie zapasowe
 
 Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.

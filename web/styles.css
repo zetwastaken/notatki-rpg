@@ -421,6 +421,9 @@ dialog .form-error:empty { display: none }
 .note-history-text :is(pre, code), .note-history-parts pre { white-space: pre-wrap; overflow-wrap: anywhere }
 .note-history-text mark.note-history-change { background: var(--diff-mark); color: #fff2df; border-radius: .15em; text-decoration: underline }
 .note-history-clip { margin-top: .35rem }
+.note-history-versions { margin-top: .6rem; padding-top: .55rem; border-top: 1px solid var(--line) }
+.note-history-versions p { margin-top: .35rem }
+#note-history-status:not(:empty), #note-history-guard { margin-bottom: .5rem }
 @media (max-width: 620px) { .note-history-pair { grid-template-columns: minmax(0, 1fr) } }
 .map-history { min-height: 0; overflow: auto }
 .map-history summary { cursor: pointer; padding: .6rem .2rem; font-weight: 650; color: #e9d4ac }
@@ -542,6 +545,28 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
 .zoom-tools button:focus-visible { outline-offset: -3px }
 .map-area:has(#map-draw[aria-expanded="true"]) .zoom-tools { visibility: hidden }
 .note-preview .prose > .note-title-anchor { height: 0; margin: 0; overflow: hidden }
+.note-preview .prose .note-heading-share {
+  display: inline-grid; place-items: center; vertical-align: middle;
+  width: 44px; min-height: 44px; padding: 0; margin-inline-start: .15rem;
+  border-color: transparent; background: transparent; color: var(--gold); font: 650 1rem/1 system-ui, sans-serif;
+}
+.note-heading-share::before { content: '#' }
+.note-preview .prose .note-heading-share:hover, .note-preview .prose .note-heading-share:focus-visible {
+  border-color: var(--line-strong); outline-color: var(--gold);
+}
+.note-shared-target { outline: 1px solid var(--gold); outline-offset: .3rem }
+#share-status {
+  position: fixed; z-index: 900; bottom: max(.8rem, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  pointer-events: none;
+}
+#share-status:not(:empty) {
+  padding: .55rem .8rem; border: 1px solid var(--line-strong); border-radius: 8px;
+  background: var(--sidebar); color: var(--ink); box-shadow: 0 5px 18px #0008;
+}
+#share-link-help:empty { display: none }
+#share-link-dialog form { display: grid; gap: .65rem }
+#share-address-row small { color: var(--muted) }
+.share-copy-buffer { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 
 .work-heading .page-title {
   flex: 1 1 auto;

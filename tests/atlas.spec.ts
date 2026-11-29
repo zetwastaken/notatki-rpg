@@ -46,6 +46,108 @@ async function mapTap(page: Page, x: number, y: number, touch?: boolean) {
   else await page.mouse.click(position.x, position.y)
 }
 
+async function shareOnLan(page: Page, copy: () => Promise<void>, allowClipboard = true) {
+  await page.evaluate((allow) => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => {
+        if (!allow) throw new DOMException('Clipboard denied', 'NotAllowedError')
+        sessionStorage.setItem('test.copied-link', text)
+      } },
+    })
+    document.execCommand = () => false
+  }, allowClipboard)
+  await copy()
+  const dialog = page.getByRole('dialog', { name: 'Kopiuj link' })
+  await dialog.getByLabel('Adres serwera używany przez drużynę').fill('http://druzyna.local:3314')
+  await dialog.getByRole('button', { name: 'Kopiuj link', exact: true }).click()
+  if (allowClipboard) {
+    await expect(page.getByRole('status').filter({ hasText: 'Link skopiowany.' })).toBeVisible()
+    return new URL((await page.evaluate(() => sessionStorage.getItem('test.copied-link')))!)
+  }
+  const field = dialog.getByLabel('Link do udostępnienia')
+  await expect(field).toBeFocused()
+  const url = await field.inputValue()
+  await dialog.getByRole('button', { name: 'Zamknij' }).click()
+  return new URL(url)
+}
+
+test('copied note and heading links open the correct place after choosing a profile', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch sharing.')
+  await enter(page, 'Udostępniający')
+  await catalog(page)
+  await page.locator('#notes-list summary').filter({ hasText: /^Miejsca$/u }).click()
+  await choose(page, 'Katedra')
+  await page.locator('#note-more summary').click()
+  const note = await shareOnLan(page, () => page.locator('#note-share').click())
+  const heading = await shareOnLan(page, () => page.getByRole('button', { name: 'Kopiuj link do nagłówka „Wejście”' }).click(), false)
+  expect(note.host).toBe('druzyna.local:3314')
+  expect(note.searchParams.get('note')).toBe('Miejsca/Katedra.md')
+  expect(note.searchParams.has('heading')).toBe(false)
+  expect(heading.searchParams.get('note')).toBe('Miejsca/Katedra.md')
+  expect(heading.searchParams.get('heading')).toBe('wejście')
+
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await second.goto(heading.pathname + heading.search)
+    await second.getByLabel('Twój nick').fill('Czytelnik')
+    await second.getByRole('button', { name: 'Wejdź' }).click()
+    await expect(second.locator('#note-title')).toHaveText('Katedra')
+    await expect(second.getByRole('heading', { name: 'Wejście', exact: true })).toBeFocused()
+    await expect(second.locator('#note-preview .note-shared-target')).toBeInViewport()
+    await second.goto(note.pathname + note.search)
+    await expect(second.locator('#note-preview')).toContainText('Dolna brama.')
+    await expect(second.locator('#note-preview .note-shared-target')).toHaveCount(0)
+  } finally { await other.close() }
+})
+
+test('a copied pin link opens its map and reveals its hidden layer', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch sharing.')
+  await enter(page, 'Kartograf')
+  const map = 'wiszace-slumsy'
+  const layerId = randomUUID()
+  const pinId = randomUUID()
+  const author = 'Kartograf'
+  const label = 'Punkt zbiórki ' + pinId.slice(0, 6)
+  const endpoint = '/api/maps/' + map
+  const overlay = await (await page.request.get(endpoint + '/overlay')).json()
+  expect((await page.request.patch(endpoint + '/layers', { data: {
+    action: 'create', id: layerId, name: label, operationId: randomUUID(), baseLayerRevision: overlay.layerRevision,
+  } })).status()).toBe(200)
+  expect((await page.request.post(endpoint + '/features', { data: {
+    id: pinId, operationId: randomUUID(), author, feature: { kind: 'pin', label, coordinates: [400, 400], layerId, color: '#c998f0' },
+  } })).status()).toBe(201)
+  if (await page.locator('#maps-show').isVisible()) await page.locator('#maps-show').click()
+  await page.getByRole('button', { name: 'Wiszące slumsy' }).click()
+  const pin = `.atlas-pin[data-feature-id="${pinId}"]`
+  await page.locator(pin).click()
+  await page.locator('#feature-panel summary').click()
+  const url = await shareOnLan(page, () => page.locator('#feature-panel').getByRole('button', { name: 'Kopiuj link' }).click())
+  expect(url.searchParams.get('map')).toBe(map)
+  expect(url.searchParams.get('feature')).toBe(pinId)
+
+  const other = await browser.newContext({ baseURL })
+  try {
+    await other.addInitScript(({ mapId, layer }) => {
+      localStorage.setItem('atlas.last-section', '"notes"')
+      localStorage.setItem('atlas.map-layers.' + mapId, JSON.stringify({ active: 'players', hidden: [layer] }))
+    }, { mapId: map, layer: layerId })
+    const second = await other.newPage()
+    await second.goto(url.pathname + url.search)
+    await second.getByLabel('Twój nick').fill('Zwiadowca')
+    await second.getByRole('button', { name: 'Wejdź' }).click()
+    await expect(second.locator('#map-title')).toHaveText('Wiszące slumsy')
+    await expect(second.locator('#feature-panel h3')).toHaveText(label)
+    await expect(second.locator(pin)).toBeInViewport()
+    await second.locator('#layer-toggle').click()
+    await expect(second.getByRole('checkbox', { name: label })).toBeChecked()
+    url.searchParams.set('feature', randomUUID())
+    await second.goto(url.pathname + url.search)
+    await expect(second.locator('#map-alerts')).toHaveText('Zaznaczenie z linku jest już niedostępne.')
+  } finally { await other.close() }
+})
+
 test('players create shared folders and put notes in a subfolder', async ({ page, browser, baseURL }, info) => {
   test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and mobile catalogs.')
   const other = await browser.newContext({ baseURL })
@@ -330,6 +432,49 @@ test('note tools follow desktop selection and stay in reach on touch screens', a
   await expect(page.locator('#note-preview blockquote s')).toHaveText('Odprawa')
   await expect(page.locator('#note-preview hr')).toBeVisible()
   await expect(page.locator('#note-preview pre code')).toContainText('roll()')
+})
+
+test('history restores a note from the diff and records a change that can be undone', async ({ page }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch history.')
+  await enter(page, 'Kronikarz')
+  const deviceToken = await page.evaluate(() => JSON.parse(localStorage.getItem('atlas.device')!))
+  const headers = { 'X-Atlas-Device': deviceToken }
+  const author = { 'X-Atlas-Device': randomUUID() }
+  const profile = await page.request.put('/api/profile', { headers: author, data: { name: 'Skryba', color: '#93cc66' } })
+  expect(profile.ok()).toBe(true)
+  const name = 'Wersje ' + randomUUID().slice(0, 6)
+  const created = await page.request.post('/api/notes', { headers, data: { name } })
+  expect(created.ok()).toBe(true)
+  const note = await created.json()
+  const file = '/api/notes/file?path=' + encodeURIComponent(note.path)
+  const saved = await page.request.put(file, { headers, data: { text: '**Dawny most**\n', baseRevision: note.revision } })
+  expect(saved.ok()).toBe(true)
+  const newer = await page.request.put(file, { headers: author, data: { text: '**Nowy most**\n', baseRevision: (await saved.json()).revision } })
+  expect(newer.ok()).toBe(true)
+  await choose(page, name)
+  await expect(page.locator('#note-preview strong')).toHaveText('Nowy most')
+  await page.locator('#note-more summary').click()
+  await page.locator('#note-history-open').click()
+  const history = page.getByRole('dialog', { name: 'Historia · ' + name })
+  const newest = history.locator('.activity-card').first()
+  await expect(newest.locator('[data-sign="−"] strong').last()).toContainText('Dawny most')
+  await expect(newest.getByRole('button', { name: 'Bieżąca wersja · Po' })).toBeDisabled()
+  const before = newest.getByRole('button', { name: 'Przywróć wersję sprzed zmiany' })
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await before.click()
+  expect((await (await page.request.get(file)).json()).text).toBe('**Nowy most**\n')
+  page.once('dialog', (dialog) => dialog.accept())
+  await before.click()
+  await expect(newest.locator('summary')).toContainText('Przywrócono')
+  await expect(newest.locator('summary')).toContainText('Kronikarz')
+  await expect(history.locator('#note-history-status')).toHaveText('Przywrócono wersję z historii.')
+  expect((await (await page.request.get(file)).json()).text).toBe('**Dawny most**\n')
+  page.once('dialog', (dialog) => dialog.accept())
+  await before.click()
+  await expect.poll(async () => (await (await page.request.get(file)).json()).text).toBe('**Nowy most**\n')
+  await expect(history.getByRole('button', { name: 'Zamknij', exact: true })).toBeEnabled()
+  await history.getByRole('button', { name: 'Zamknij', exact: true }).click()
+  await expect(page.locator('#note-preview strong')).toHaveText('Nowy most')
 })
 
 test('note authors align with saved changes in preview and both editors', async ({ page, browser, baseURL }, info) => {
