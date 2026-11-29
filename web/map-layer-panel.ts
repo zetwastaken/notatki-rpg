@@ -68,6 +68,12 @@ export class MapLayerPanel {
     this.changed()
   }
 
+  reveal(id: string) {
+    if (this.isVisible(id)) return
+    this.view.hidden = this.view.hidden.filter((value) => value !== id)
+    this.changed()
+  }
+
   private changed() {
     if (this.mapId) writeStorage('map-layers.' + this.mapId, this.view)
     this.render()

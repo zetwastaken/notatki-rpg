@@ -1,10 +1,12 @@
 export type Note = { path: string; text: string; revision: string }
 export type Player = { id: string; name: string; color: string; aliases?: string[] }
-export type Change = { id: string; at: string; actor: Player; action: 'create' | 'update' | 'delete' }
+export type Change = { id: string; at: string; actor: Player; action: 'create' | 'update' | 'delete' | 'restore' }
+export type RestoreSide = 'before' | 'after'
 export type NoteChange = Change & {
   lines: { sign: '+' | '−'; line: number; text: string; clipped?: boolean }[]
   added?: number; removed?: number; truncated: boolean
   startedAt?: string; saves?: number; changeIds?: string[]; parts?: NoteChange[]
+  versions?: Partial<Record<RestoreSide, string>>
 }
 export type AuthorRun = { from: number; to: number; change: string }
 export type NoteAuthors = { revision: string; runs: AuthorRun[]; changes: Change[] }

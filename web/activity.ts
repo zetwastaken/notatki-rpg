@@ -2,7 +2,7 @@ import { element } from './common'
 import type { Change, Player } from './types'
 
 const timeFormat = new Intl.DateTimeFormat('pl', { dateStyle: 'short', timeStyle: 'short' })
-export const actionName = { create: 'Dodano', update: 'Edytowano', delete: 'Usunięto' }
+export const actionName = { create: 'Dodano', update: 'Edytowano', delete: 'Usunięto', restore: 'Przywrócono' }
 
 export function playerBadge(name: string, color: string) {
   const badge = element('span', 'player-badge', name)

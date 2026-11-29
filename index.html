@@ -143,6 +143,7 @@
               <details class="more-actions" id="note-more" hidden>
               <summary><span aria-hidden="true">⋯</span><span class="sr-only">Więcej opcji notatki</span></summary>
               <div class="action-list">
+                <button type="button" id="note-share">Kopiuj link</button>
                 <button type="button" id="note-save" title="Zapisz (Ctrl/⌘+S)" aria-keyshortcuts="Control+S Meta+S" hidden>Zapisz teraz</button>
                 <button type="button" id="note-history-open" hidden>Historia</button>
                 <button type="button" id="note-delete" class="danger" hidden>Usuń notatkę</button>
@@ -184,6 +185,8 @@
         </dialog>
         <dialog id="note-history" class="history-dialog" aria-labelledby="note-history-title">
           <div class="row history-title"><h2 id="note-history-title">Historia notatki</h2><button type="button" id="note-history-close">Zamknij</button></div>
+          <p id="note-history-guard" class="muted" hidden>Zapisz bieżące zmiany lub rozwiąż konflikt, aby przywrócić wersję.</p>
+          <p id="note-history-status" role="status"></p>
           <div id="note-history-list" class="activity-list"></div>
         </dialog>
         <dialog id="create-note" aria-labelledby="create-title">
@@ -198,6 +201,21 @@
         </dialog>
       </section>
     </main>
+    <p id="share-status" role="status"></p>
+    <dialog id="share-link-dialog" aria-labelledby="share-link-title">
+      <form>
+        <h2 id="share-link-title">Kopiuj link</h2>
+        <label id="share-address-row" hidden>Adres serwera używany przez drużynę
+          <input id="share-address" type="url" autocomplete="url" required>
+          <small>Użyj adresu, pod którym gracze otwierają aplikację.</small>
+        </label>
+        <label id="share-link-row" hidden>Link do udostępnienia
+          <input id="share-link" type="text" readonly>
+        </label>
+        <p id="share-link-help" class="muted" role="status"></p>
+        <div class="row wrap"><button type="submit" class="accent">Kopiuj link</button><button id="share-link-close" type="button">Zamknij</button></div>
+      </form>
+    </dialog>
     <dialog id="shortcuts" aria-labelledby="shortcuts-title">
       <div class="row history-title"><h2 id="shortcuts-title">Skróty klawiaturowe</h2><button type="button" id="shortcuts-close">Zamknij</button></div>
       <p class="muted">Kliknij mapę lub przejdź do niej klawiszem Tab, żeby użyć skrótów rysowania i widoku.</p>

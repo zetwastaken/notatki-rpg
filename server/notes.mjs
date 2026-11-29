@@ -15,6 +15,7 @@ const assetTypes = new Map([
 const extension = (name) => path.posix.extname(name).toLowerCase()
 const normalizedCase = (name) => name.normalize('NFC').toLowerCase()
 const validRevision = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value)
+const changeIdFormat = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u
 
 function entryName(value, kind) {
   const noun = kind === 'note' ? 'notatki' : 'folderu'
@@ -244,12 +245,34 @@ export function notesStore(root, config = {}, actorId) {
       // A lost response can be retried safely if the intended content is already on disk.
       if (note.revision === nextRevision) return note
       if (note.revision !== baseRevision) throw conflict(note)
-      const updated = { path: name, revision: nextRevision, text }
-      await history.record(name, note, updated, 'update', actor, () => atomicWrite(file, bytes, { mode, beforeCommit: async () => {
-        const current = await loadNote(name)
-        if (current.revision !== baseRevision) throw conflict(current)
-      } }))
-      return updated
+      return saveVersion(file, mode, note, { path: name, revision: nextRevision, text }, 'update', actor)
+    })
+  }
+
+  async function saveVersion(file, mode, before, after, action, actor) {
+    await history.record(before.path, before, after, action, actor, () => atomicWrite(file, after.text, { mode, beforeCommit: async () => {
+      const current = await loadNote(before.path)
+      if (current.revision !== before.revision) throw conflict(current)
+    } }))
+    return after
+  }
+
+  async function restore(value, body, actor) {
+    const name = noteName(value)
+    const { changeId, side, baseRevision, targetRevision } = body ?? {}
+    if (typeof changeId !== 'string' || !changeIdFormat.test(changeId)
+      || !['before', 'after'].includes(side) || !validRevision(baseRevision) || !validRevision(targetRevision)) {
+      throw invalid('Wybierz wersję notatki z historii.')
+    }
+    if (!actor) throw new HttpError(403, 'Wybierz profil, aby przywrócić wersję.')
+    return write(`note:${normalizedCase(name)}`, async () => {
+      const file = await locate(root, name)
+      const { note, mode } = await readNote(file, name)
+      if (note.revision === targetRevision) return note
+      if (note.revision !== baseRevision) throw conflict(note)
+      const text = await history.version(name, note, { changeId, side, targetRevision })
+      if (text === undefined) throw new HttpError(422, 'Pełna wersja jest już niedostępna. Sprawdź historię notatki.')
+      return saveVersion(file, mode, note, { path: name, revision: targetRevision, text }, 'restore', actor)
     })
   }
 
@@ -308,5 +331,5 @@ export function notesStore(root, config = {}, actorId) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, search, create, createFolder, get, update, remove, activity, authors, asset }
+  return { list, search, create, createFolder, get, update, restore, remove, activity, authors, asset }
 }

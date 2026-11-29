@@ -262,6 +262,80 @@ test('legacy updates group retroactively and preserve excerpts when a full diff 
   assert.deepEqual(combined.lines, [{ sign: '−', line: 1, text: 'Kamień' }, { sign: '+', line: 1, text: long }])
 })
 
+test('history restores exact bytes from either side as a standalone and reversible save', async (t) => {
+  const { players } = await vault(t)
+  const first = { id: randomUUID(), name: 'Irena', color: '#5fdbe3' }
+  const second = { id: randomUUID(), name: 'Marek', color: '#f16381' }
+  const store = notesStore(players)
+  const created = await store.create({ name: 'Przywracanie' }, first)
+  const text = '\uFEFF---\r\ntags: [ślad]\r\n---\n' + 'Dawna trasa i opis okolicy. '.repeat(24) + '\r\n'
+    + Array.from({ length: 74 }, (_, i) => `Punkt ${i}`).join('\n')
+  const before = await store.update(created.path, { baseRevision: created.revision, text }, first)
+  const intermediate = await store.update(created.path, { baseRevision: before.revision, text: 'Pierwsza wersja trasy' }, second)
+  const after = await store.update(created.path, { baseRevision: intermediate.revision, text: '**Druga wersja trasy**\n' }, second)
+  const restarted = notesStore(players)
+  const [edit] = await restarted.activity(created.path)
+  assert.equal(edit.saves, 2)
+  assert.equal(edit.truncated, true)
+  assert.deepEqual(edit.versions, { before: before.revision, after: after.revision })
+
+  await writeFile(path.join(players, created.path), 'Zmiana w Obsidianie.\r\n')
+  const external = await restarted.get(created.path)
+  const selection = { changeId: edit.id, side: 'before', targetRevision: before.revision, baseRevision: external.revision }
+  await assert.rejects(restarted.restore(created.path, selection), { status: 403 })
+  await assert.rejects(restarted.restore(created.path, { ...selection, baseRevision: after.revision }, second),
+    { status: 409, data: { current: external } })
+  await assert.rejects(restarted.restore(created.path, { ...selection, side: 'after' }, second), { status: 422 })
+  assert.deepEqual(await restarted.restore(created.path, selection, second), before)
+  assert.equal(await readFile(path.join(players, created.path), 'utf8'), text)
+  const [restored, oldEdit] = await restarted.activity(created.path)
+  assert.equal(restored.action, 'restore')
+  assert.equal(restored.actor.id, second.id)
+  assert.notEqual(restored.id, edit.id)
+  assert.equal(restored.saves, undefined)
+  assert.deepEqual(restored.versions, { before: external.revision, after: before.revision })
+  assert.equal(oldEdit.id, edit.id)
+  assert.deepEqual(await restarted.restore(created.path, selection, second), before)
+  assert.equal((await restarted.activity(created.path))[0].id, restored.id)
+  const restoredAuthors = await restarted.authors(created.path)
+  assert.equal(restoredAuthors.runs[0].change, restored.id)
+  assert.deepEqual(await restarted.restore(created.path, {
+    changeId: edit.id, side: 'after', baseRevision: before.revision, targetRevision: after.revision,
+  }, first), after)
+  const [afterRestore] = await restarted.activity(created.path)
+  assert.deepEqual(await restarted.restore(created.path, {
+    changeId: afterRestore.id, side: 'before', baseRevision: after.revision, targetRevision: before.revision,
+  }, first), before)
+})
+
+test('history verifies legacy revisions and refuses to restore clipped content', async (t) => {
+  const { players } = await vault(t)
+  const actor = (name) => ({ id: randomUUID(), name, color: '#6ea900' })
+  const store = notesStore(players)
+  const created = await store.create({ name: 'Starsze wersje' }, actor('Pierwszy'))
+  const before = await store.update(created.path, { baseRevision: created.revision, text: 'Dawna brama\r\nWieża\r\n' }, actor('Drugi'))
+  const after = await store.update(created.path, { baseRevision: before.revision, text: 'Taras\nWieża\n' }, actor('Trzeci'))
+  const file = path.join(players, '.atlas-history', revision(created.path) + '.json')
+  const { entries, authorship } = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify({ entries, authorship }))
+  const [change] = await store.activity(created.path)
+  assert.deepEqual(change.versions, { before: before.revision, after: after.revision })
+
+  const clipped = { ...entries[0], truncated: true, lines: entries[0].lines.map((line) => line.sign === '−'
+    ? { ...line, text: line.text.slice(0, 5), clipped: true } : line) }
+  await writeFile(file, JSON.stringify({ entries: [clipped, ...entries.slice(1)], authorship }))
+  const [excerpt] = await store.activity(created.path)
+  assert.equal(excerpt.versions.before, undefined)
+  assert.equal(excerpt.versions.after, after.revision)
+  const selection = { changeId: change.id, side: 'before', baseRevision: after.revision, targetRevision: before.revision }
+  const restorer = actor('Czytelnik')
+  await assert.rejects(store.restore(created.path, selection, restorer), { status: 422 })
+  assert.deepEqual(await store.get(created.path), after)
+
+  await writeFile(file, JSON.stringify({ entries, authorship }))
+  assert.deepEqual(await store.restore(created.path, selection, restorer), before)
+})
+
 test('browser profiles persist and note and map history track the actual player and changes', async (t) => {
   const { players, maps } = await vault(t)
   const firstDevice = randomUUID()

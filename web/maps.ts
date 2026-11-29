@@ -13,6 +13,7 @@ import { mapColorDialog, type ColorSelection } from './colors'
 import { mobileSidebar } from './sidebar'
 import { MapLayerPanel } from './map-layer-panel'
 import { iconName, markerGlyph, markerPicker } from './map-markers'
+import type { ShareTarget } from './share-links'
 import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Player, Point, Shape } from './types'
 
 const drawKinds = Object.keys(shapeNames) as Shape['kind'][]
@@ -133,11 +134,13 @@ export class MapsView {
   private suppressClick = 0
   private multiTouch = false
   private needsFit = false
+  private sharedFeature?: { map: string; feature: string }
 
   constructor(
     private root: HTMLElement, private player: () => Player, private resolvePlayer: (player: Player) => Player,
     private index: () => NoteIndex,
     private openNote: (path: string) => void,
+    private share: (target: ShareTarget) => void,
   ) {
     this.mapElement = select(root, '#map-canvas')
     this.showList = mobileSidebar(root, 'maps')
@@ -227,13 +230,22 @@ export class MapsView {
     if (this.needsFit) this.fit()
   }
 
+  openShared(target: { map: string; feature: string }) {
+    this.sharedFeature = target
+  }
+
   setMaps(configs: MapInfo[]) {
     if (this.configs === configs) {
       if (this.imageVersion === undefined && this.info) this.updateImage()
       return
     }
     this.configs = configs
-    const chosen = configs.find((map) => map.id === (this.info?.id ?? readStorage('last-map'))) ?? configs[0]
+    const sharedMap = configs.find(({ id }) => id === this.sharedFeature?.map)
+    if (this.sharedFeature && !sharedMap) {
+      this.sharedFeature = undefined
+      this.actionMessage('Mapa z linku jest już niedostępna.')
+    }
+    const chosen = sharedMap ?? configs.find((map) => map.id === (this.info?.id ?? readStorage('last-map'))) ?? configs[0]
     if (!chosen) return
     if (chosen.id !== this.info?.id) this.open(chosen)
     else {
@@ -245,6 +257,7 @@ export class MapsView {
   private open(info: MapInfo) {
     this.showList(false)
     if (info.id === this.info?.id) return
+    if (this.sharedFeature?.map !== info.id) this.sharedFeature = undefined
     this.mode(false)
     this.clearSelection()
     this.layerGroup.clearLayers()
@@ -335,6 +348,30 @@ export class MapsView {
     this.layerPanel.apply(overlay)
     if (layersChanged && !this.tool && !this.edit) this.renderTools()
     this.paint()
+    if (this.sharedFeature?.map === overlay.mapId) {
+      const id = this.sharedFeature.feature
+      this.sharedFeature = undefined
+      this.revealSharedFeature(id)
+    }
+  }
+
+  private revealSharedFeature(id: string) {
+    if (this.tool || this.edit) return
+    const record = this.records.get(id)
+    if (!record) {
+      this.actionMessage('Zaznaczenie z linku jest już niedostępne.')
+      return
+    }
+    this.layerPanel.reveal(featureLayerId(record.item))
+    this.selectFeature(id)
+    if (!this.mapElement.clientHeight) return
+    this.resize()
+    const { layer } = record
+    const bounds = layer instanceof L.Marker ? L.latLngBounds([layer.getLatLng()]) : layer.getBounds()
+    this.map.fitBounds(bounds, {
+      maxZoom: Math.max(0, this.map.getZoom()), animate: false,
+      paddingTopLeft: [16, 16], paddingBottomRight: [16, Math.min(this.details.offsetHeight + 16, this.mapElement.clientHeight * 0.6)],
+    })
   }
 
   private canHide(id: string) {
@@ -746,7 +783,11 @@ export class MapsView {
     dots.setAttribute('aria-hidden', 'true')
     summary.append(dots, element('span', 'sr-only', 'Więcej opcji zaznaczenia'))
     const list = element('div', 'action-list')
-    list.append(remove)
+    const copy = button('Kopiuj link', () => {
+      if (this.info) this.share({ map: this.info.id, feature: item.id })
+    })
+    copy.disabled = item.version === 0
+    list.append(copy, remove)
     more.append(summary, list)
     actions.append(editing, more)
     this.details.replaceChildren(title)

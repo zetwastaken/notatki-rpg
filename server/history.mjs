@@ -3,12 +3,13 @@ import { lstat, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { diffArrays, diffLines } from 'diff'
-import { atomicWrite, HttpError, readLimited, revision } from './files.mjs'
+import { atomicWrite, HttpError, NOTE_LIMIT, readLimited, revision } from './files.mjs'
 
 export const historyLimit = 40
 const lineLimit = 60
 const lineLength = 240
 const fileLimit = 6 * 1024 * 1024
+const versionBudget = 2 * 1024 * 1024
 const editGap = 2 * 60_000
 const normalize = (text) => (text ?? '').replace(/\r\n?/gu, '\n')
 const compareLines = (before, after) => diffLines(before, after, {
@@ -84,36 +85,98 @@ const compareRows = (before, after) => diffArrays(before, after, {
 const unpack = (base) => JSON.parse(inflateRawSync(Buffer.from(base, 'base64'), { maxOutputLength: fileLimit }))
 const publicChange = ({ beforeRevision: _before, revision: _after, separate: _separate, ...event }) => event
 
-function groupedHistory(entries, note, authored, session, actorId) {
-  let rows = authored ? toRows(normalize(note.text)) : undefined
+function versionFromRows(rows, hash) {
+  if (!rows || rows.some(({ clipped }) => clipped)) return
+  // Legacy diffs normalized line endings and could omit a final newline.
+  const text = rows.map(({ text }) => text).join('\n')
+  for (const ending of ['\n', '\r\n', '\r']) {
+    const content = ending === '\n' ? text : text.replaceAll('\n', ending)
+    for (const candidate of [content, content + ending]) {
+      if (Buffer.byteLength(candidate) <= NOTE_LIMIT && revision(candidate) === hash) return candidate
+    }
+  }
+}
+
+function readVersion(stored, hash) {
+  const compressed = Object.hasOwn(stored, hash) && stored[hash]
+  if (typeof compressed !== 'string') return
+  try {
+    const bytes = inflateRawSync(Buffer.from(compressed, 'base64'), { maxOutputLength: NOTE_LIMIT })
+    if (revision(bytes) === hash) return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch { /* A corrupt version must not be restored. */ }
+}
+
+function retainedVersions(entries, stored) {
+  const versions = {}
+  for (const event of entries) {
+    for (const hash of [event.beforeRevision, event.revision]) {
+      if (hash && Object.hasOwn(stored, hash)) versions[hash] = stored[hash]
+    }
+  }
+  return versions
+}
+
+function groupedHistory(entries, note, authored, session, actorId, stored, selection) {
+  let rows = authored || entries[0]?.revision === note.revision ? toRows(normalize(note.text)) : undefined
   let revision = note.revision
+  const known = new Map([[note.revision, note.text]])
+  function textFor(hash) {
+    if (!hash) return
+    if (!known.has(hash)) known.set(hash, readVersion(stored, hash))
+    return known.get(hash)
+  }
+  function available(hash, lines) {
+    if (!hash) return
+    if (textFor(hash) !== undefined) return hash
+    const recovered = versionFromRows(lines, hash)
+    if (recovered !== undefined) {
+      known.set(hash, recovered)
+      return hash
+    }
+  }
   const result = []
   for (let i = 0; i < entries.length;) {
     const group = [entries[i++]]
     while (canGroup(group.at(-1), entries[i], actorId)) group.push(entries[i++])
+    const newest = group[0]
+    const oldest = group.at(-1)
+    const after = available(newest.revision, newest.revision === revision ? rows : undefined)
+    if (after) {
+      rows = toRows(normalize(textFor(after)))
+      revision = after
+    }
     const final = rows
     for (const event of group) {
-      if (rows && session?.id === event.id && session.revision === revision) rows = toRows(unpack(session.base).text)
-      else rows = event.action === 'update' && (!revision || !event.revision || revision === event.revision) ? rewind(rows, event) : undefined
+      const exactBefore = textFor(event.beforeRevision)
+      if (exactBefore !== undefined) rows = toRows(normalize(exactBefore))
+      else if (session?.id === event.id && session.revision === (event.revision ?? revision)) rows = toRows(unpack(session.base).text)
+      else rows = ['update', 'restore'].includes(event.action) && (!revision || !event.revision || revision === event.revision)
+        ? rewind(rows, event) : undefined
       revision = event.beforeRevision
+    }
+    const before = available(oldest.beforeRevision, rows)
+    const versions = before || after ? { before, after } : undefined
+    if (selection) {
+      if (oldest.id !== selection.changeId) continue
+      const hash = versions?.[selection.side]
+      return hash === selection.targetRevision ? textFor(hash) : undefined
     }
     const comparison = final && rows && compareRows(rows, final)
     if (group.length === 1) {
       const event = publicChange(group[0])
-      result.push(comparison ? { ...event, ...noteDiff(comparison, 640) } : event)
+      result.push({ ...event, ...(comparison ? noteDiff(comparison, 640) : {}), ...(versions && { versions }) })
       continue
     }
-    const oldest = group.at(-1)
-    const newest = group[0]
     const { actor, at, action } = newest
     result.push({
       id: oldest.id, at, actor, action, startedAt: oldest.startedAt ?? oldest.at,
       saves: group.reduce((count, event) => count + (event.saves ?? 1), 0),
       changeIds: group.map(({ id }) => id),
       ...(comparison ? noteDiff(comparison, 640) : { lines: [], truncated: false, parts: group.map(publicChange) }),
+      ...(versions && { versions }),
     })
   }
-  return result
+  return selection ? undefined : result
 }
 
 function traceAuthors(result, previous, id, retained) {
@@ -183,7 +246,19 @@ export function noteHistory(root, actorId = (id) => id) {
   }
 
   async function save(name, log) {
-    await atomicWrite(filename(name), JSON.stringify(log) + '\n', { mode: 0o600 })
+    const { versions = {}, ...metadata } = log
+    let remaining = Math.min(versionBudget, fileLimit - Buffer.byteLength(JSON.stringify(metadata)) - 20)
+    const retained = {}
+    for (const [hash, compressed] of Object.entries(versions)) {
+      if (typeof compressed !== 'string') continue
+      const size = hash.length + compressed.length + 6
+      if (size > remaining) continue
+      retained[hash] = compressed
+      remaining -= size
+    }
+    const bytes = Buffer.from(JSON.stringify({ ...metadata, versions: retained }) + '\n')
+    if (bytes.length > fileLimit) throw new HttpError(507, 'Historia notatki osiągnęła limit rozmiaru.')
+    await atomicWrite(filename(name), bytes, { mode: 0o600 })
   }
 
   async function record(name, before, after, action, actor, commit) {
@@ -231,8 +306,16 @@ export function noteHistory(root, actorId = (id) => id) {
       runs: traceAuthors(tracedDiff, tracedRuns, event.id, new Set(entries.map(({ id }) => id))),
     }
     // A staged entry is visible only when the Markdown change reached disk.
-    const baseline = { entries: previous, authorship: priorAuthorship, session: priorSession }
-    const staged = { ...baseline, pending: { revision: after?.revision ?? null, event, authorship, session, replaceHead } }
+    const stored = log.versions ?? {}
+    const versions = { ...stored }
+    for (const note of [before, after]) {
+      if (note && !Object.hasOwn(versions, note.revision)) {
+        versions[note.revision] = deflateRawSync(note.text).toString('base64')
+      }
+    }
+    const baseline = { entries: previous, authorship: priorAuthorship, session: priorSession, versions: retainedVersions(previous, stored) }
+    const staged = { ...baseline, versions: retainedVersions([event, ...previous], versions),
+      pending: { revision: after?.revision ?? null, event, authorship, session, replaceHead } }
     await save(name, staged)
     try {
       await commit()
@@ -240,15 +323,20 @@ export function noteHistory(root, actorId = (id) => id) {
       await save(name, baseline).catch(() => {})
       throw error
     }
-    await save(name, { entries, authorship, session }).catch((error) => console.error('Historia oczekuje na ponowny zapis.', error.code))
+    await save(name, { entries, authorship, session, versions: retainedVersions(entries, versions) })
+      .catch((error) => console.error('Historia oczekuje na ponowny zapis.', error.code))
+  }
+
+  async function timeline(name, note, selection) {
+    const log = await read(name)
+    return groupedHistory(visible(log, note.revision), note, attribution(log, note.revision),
+      openSession(log, note.revision), actorId, log.versions ?? {}, selection)
   }
 
   return {
     record,
-    list: async (name, note) => {
-      const log = await read(name)
-      return groupedHistory(visible(log, note.revision), note, attribution(log, note.revision), openSession(log, note.revision), actorId)
-    },
+    list: (name, note) => timeline(name, note),
+    version: (name, note, selection) => timeline(name, note, selection),
     authors: async (name, currentRevision) => {
       const log = await read(name)
       const events = visible(log, currentRevision)
