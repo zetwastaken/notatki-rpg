@@ -169,6 +169,7 @@
                 <button type="button" id="note-share">Kopiuj link</button>
                 <button type="button" id="note-save" title="Zapisz (Ctrl/⌘+S)" aria-keyshortcuts="Control+S Meta+S" hidden>Zapisz teraz</button>
                 <button type="button" id="note-history-open" hidden>Historia</button>
+                <button type="button" id="note-move-open" hidden>Zmień nazwę lub przenieś</button>
                 <button type="button" id="note-delete" class="danger" hidden>Usuń notatkę</button>
               </div>
             </details>
@@ -182,6 +183,8 @@
               <button type="button" data-editor-mode="live" aria-pressed="true">Na żywo</button>
               <button type="button" data-editor-mode="source" aria-pressed="false">Markdown</button>
             </div>
+            <p id="note-image-status" class="muted" role="status"></p>
+            <input type="file" id="note-image-input" multiple hidden>
             <div id="merge-reference"></div>
             <div id="note-editor"></div>
             <div class="markdown-tools">
@@ -211,6 +214,15 @@
           <p id="note-history-guard" class="muted" hidden>Zapisz bieżące zmiany lub rozwiąż konflikt, aby przywrócić wersję.</p>
           <p id="note-history-status" role="status"></p>
           <div id="note-history-list" class="activity-list"></div>
+        </dialog>
+        <dialog id="note-move" aria-labelledby="note-move-title">
+          <form>
+            <h2 id="note-move-title">Zmień nazwę lub przenieś notatkę</h2>
+            <label>Nowa nazwa<input name="name" maxlength="123" required autocomplete="off"></label>
+            <label>Folder<select name="folder"></select></label>
+            <p class="form-error" role="alert"></p>
+            <div class="row wrap"><button type="submit" class="accent">Zapisz</button><button type="button" data-close>Anuluj</button></div>
+          </form>
         </dialog>
         <dialog id="create-note" aria-labelledby="create-title">
           <form>

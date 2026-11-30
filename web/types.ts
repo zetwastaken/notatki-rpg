@@ -12,6 +12,7 @@ export type AuthorRun = { from: number; to: number; change: string }
 export type NoteAuthors = { revision: string; runs: AuthorRun[]; changes: Change[] }
 export type NoteIndex = {
   vaultPrefix?: string
+  redirects?: [from: string, to: string][]
   directories: string[]
   notes: string[]
   assets: string[]

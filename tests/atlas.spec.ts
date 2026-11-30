@@ -1,4 +1,4 @@
-import { test, expect, devices, type Page } from '@playwright/test'
+import { test, expect, devices, type Locator, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
 async function enter(page: Page, nick: string) {
@@ -99,6 +99,40 @@ test('copied note and heading links open the correct place after choosing a prof
     await second.goto(note.pathname + note.search)
     await expect(second.locator('#note-preview')).toContainText('Dolna brama.')
     await expect(second.locator('#note-preview .note-shared-target')).toHaveCount(0)
+  } finally { await other.close() }
+})
+
+test('renamed notes open from the new folder and an older shared heading link', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch note moves.')
+  const oldName = 'Stary posterunek ' + info.project.name
+  const newName = 'Nowy posterunek ' + info.project.name
+  const oldPath = oldName + '.md'
+  await enter(page, 'Redaktor ' + info.project.name)
+  await create(page, oldName)
+  await replaceText(page, '## Meldunek\n\nTreść zwiadu')
+  await page.getByRole('button', { name: 'Gotowe', exact: true }).click()
+  await expect(page.locator('#note-status')).toHaveText('Zapisano')
+  await page.locator('#note-more summary').click()
+  await page.getByRole('button', { name: 'Zmień nazwę lub przenieś' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Zmień nazwę lub przenieś notatkę' })
+  await dialog.getByLabel('Nowa nazwa').fill(newName)
+  await dialog.getByLabel('Folder').selectOption('Miejsca')
+  await dialog.getByRole('button', { name: 'Zapisz' }).click()
+  await expect(page.locator('#note-title')).toHaveText(newName)
+  await expect(page.locator('#note-preview')).toContainText('Treść zwiadu')
+  await catalog(page)
+  const entry = page.locator('#notes-list details[data-folder="Miejsca"]')
+  await expect(entry.getByRole('button', { name: newName, exact: true })).toBeVisible()
+  await expect(page.locator('#notes-list').getByText(oldName, { exact: true })).toHaveCount(0)
+
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await second.goto('/?' + new URLSearchParams({ note: oldPath, heading: 'meldunek' }))
+    await second.getByLabel('Twój nick').fill('Czytelnik ' + info.project.name)
+    await second.getByRole('button', { name: 'Wejdź' }).click()
+    await expect(second.locator('#note-title')).toHaveText(newName)
+    await expect(second.getByRole('heading', { name: 'Meldunek' })).toBeFocused()
   } finally { await other.close() }
 })
 
@@ -946,6 +980,7 @@ test('mobile navigation and editing controls fit a 320-pixel screen and a short 
   await expect(catalogButton).toHaveText('Katalog')
   await expect(catalogButton).toBeInViewport()
   expect((await catalogButton.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await page.locator('.notes-area .work-heading').boundingBox())!.height).toBeLessThanOrEqual(92)
   await page.locator('#note-edit').tap()
   await expect(page.locator('.cm-content')).toBeFocused()
   const toolbar = page.locator('#markdown-tools')
@@ -975,6 +1010,50 @@ test('mobile navigation and editing controls fit a 320-pixel screen and a short 
   const shortcuts = page.getByRole('dialog', { name: 'Skróty klawiaturowe' })
   await shortcuts.getByRole('button', { name: 'Zamknij' }).tap()
   await expect(profile).toBeVisible()
+})
+
+test('mobile note panes scroll without passing a downward pull to the page', async ({ page }, info) => {
+  test.skip(!['iphone', 'android'].includes(info.project.name), 'Uses touch and the compact layout.')
+  await enter(page, 'Czytelnik')
+  const name = 'Kronika ' + randomUUID().slice(0, 6)
+  const created = await page.request.post('/api/notes', { data: { name } })
+  const note = await created.json()
+  const saved = await page.request.put('/api/notes/file?path=' + encodeURIComponent(note.path), {
+    data: { baseRevision: note.revision, text: 'Jeden wiersz kroniki.\n\n'.repeat(85) },
+  })
+  expect(saved.ok()).toBe(true)
+  await choose(page, name)
+
+  const swipe = (pane: Locator, dx: number, dy: number, fingers = 1) => pane.evaluate((node, move) => {
+    const send = (type: string, x: number, y: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      const touch = { identifier: 1, clientX: x, clientY: y }
+      Object.defineProperty(event, 'touches', { value: move.fingers === 1 ? [touch] : [touch, { ...touch, identifier: 2 }] })
+      return !node.dispatchEvent(event)
+    }
+    send('touchstart', 70, 120)
+    return send('touchmove', 70 + move.dx, 120 + move.dy)
+  }, { dx, dy, fingers })
+
+  const preview = page.locator('#note-preview')
+  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'none')
+  await expect(preview).toHaveCSS('overscroll-behavior-y', 'contain')
+  expect(await swipe(preview, 0, 60)).toBe(true)
+  expect(await swipe(preview, 0, -60)).toBe(false)
+  expect(await swipe(preview, 65, 10)).toBe(false)
+  expect(await swipe(preview, 0, 60, 2)).toBe(false)
+
+  await preview.locator('.prose p').nth(20).scrollIntoViewIfNeeded()
+  await expect.poll(() => preview.evaluate((node) => node.scrollTop)).toBeGreaterThan(100)
+  expect(await swipe(preview, 0, 60)).toBe(false)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.locator('#note-edit').tap()
+  const editor = page.locator('#note-editor .cm-scroller')
+  await expect(editor).toHaveCSS('overscroll-behavior-y', 'contain')
+  await editor.evaluate((node) => { node.scrollTop = 0 })
+  expect(await swipe(editor, 0, 60)).toBe(true)
+  expect(await swipe(editor, 0, -60)).toBe(false)
 })
 
 test('mobile catalogs dismiss on an outside tap and return focus', async ({ page }, info) => {
@@ -1286,4 +1365,34 @@ test('a pinch zooms the map without adding a vertex in drawing mode', async ({ p
   await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(drawWidth * 1.25)
   await expect(page.locator('#draw-actions')).toContainText('wstawić pinezkę')
   expect((await overlay()).revision).toBe(revision)
+})
+
+test('players can attach a photo and paste an image into either note editor', async ({ page }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch photo insertion.')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ioAAAAASUVORK5CYII=', 'base64')
+  const name = 'Zdjęcia ' + info.project.name
+  await enter(page, 'Fotograf ' + info.project.name)
+  await create(page, name)
+  await page.getByRole('button', { name: 'Wstaw', exact: false }).first().click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Zdjęcie', exact: false }).click()
+  await (await chooser).setFiles({ name: 'Ręczny szkic.png', mimeType: 'image/png', buffer: png })
+  await expect(page.locator('.cm-content')).toContainText('Ręczny szkic')
+  await page.getByRole('button', { name: 'Markdown', exact: true }).click()
+  await page.locator('.cm-content').evaluate((editor, bytes) => {
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(bytes)], 'Wklejony szkic.png', { type: 'image/png' }))
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, [...png])
+  await expect(page.locator('.cm-content')).toContainText('Wklejony szkic')
+  await page.getByRole('button', { name: 'Gotowe', exact: true }).click()
+  for (const label of ['Ręczny szkic', 'Wklejony szkic']) {
+    const image = page.locator('#note-preview').getByRole('img', { name: label })
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+  }
+  await expect.poll(async () => {
+    const result = await page.request.get('/api/notes/file', { params: { path: name + '.md' } })
+    return (await result.json()).text
+  }).toMatch(/!\[Wklejony szkic\]\(\.\/Za%C5%82%C4%85czniki\//u)
 })

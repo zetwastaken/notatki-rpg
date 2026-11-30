@@ -48,11 +48,14 @@ Profile służą do przypisywania kolorów i autorstwa. Każda osoba z dostępem
 ## Korzystanie z aplikacji
 
 - **Notatki** — twórz pliki i foldery, przełączaj edytor między trybami **Na żywo** i **Markdown** oraz wpisuj `[[`, aby zobaczyć podpowiedzi linków. Wyszukiwarka otwiera notatkę w miejscu trafienia. **Autorzy** pokazują przy tekście osoby, które ostatnio go edytowały, a **⋯ → Historia** pokazuje zapisane zmiany.
+- **Zdjęcia** — w edytorze wybierz **Wstaw → Zdjęcie** albo wklej obraz ze schowka. Plik trafia do pierwszego katalogu z `assetDirectories` lub do `Załączniki RPG`, a notatka dostaje odsyłacz Markdown zgodny z Obsidianem. Obsługiwane są PNG, JPEG, WebP, GIF i AVIF do 25 MB na plik.
 - **Mapy** — przez **＋ Dodaj** wstawiaj znaczniki, trasy, obszary lub podpisy. Łącz zaznaczenia z notatkami i przełączaj ich widoczność w panelu **Warstwy**. Nowe zaznaczenia domyślnie mają kolor profilu.
 - **Profile** — wybrany profil wraca na tej samej przeglądarce i pod tym samym adresem aplikacji. Jeśli lista profili jest włączona, na nowym urządzeniu wybierz ponownie ten sam profil, aby zachować kolor i autorstwo. Motyw jasny lub ciemny zapisuje się w przeglądarce.
 - **PDF** — w menu **⋯** katalogu notatek wybierz **Eksportuj wiedzę do PDF**. Plik zawiera spis treści, odnośniki wewnętrzne, notatki rozpoczynające się od nowych stron oraz mapy z naniesionymi zaznaczeniami.
 
 W menu **⋯** notatki lub zaznaczenia wybierz **Kopiuj link**. Przycisk **#** w podglądzie kopiuje link do konkretnego nagłówka. Osoba, która otworzy link z czatu, trafi we wskazane miejsce po wybraniu profilu. Jeśli używasz `localhost`, aplikacja poprosi o adres serwera używany przez drużynę.
+
+Aby zmienić nazwę lub folder notatki, wybierz **⋯ → Zmień nazwę lub przenieś**. Aplikacja aktualizuje odsyłacze w notatkach i na mapach. Wcześniej skopiowane linki do notatki i jej nagłówków otworzą nową ścieżkę, a poprzednia jest nadal przypisana do tej notatki.
 
 W **Historii** rozwiń wpis i sprawdź podgląd **Przed / Po**. Jeśli pełna treść jest dostępna, możesz przywrócić wybraną wersję. Przywrócenie zapisuje się jako osobny wpis, z którego można wrócić do poprzedniej treści.
 
@@ -60,7 +63,7 @@ Na mapie wybierz **Na żywo**, żeby pokazać drużynie wybrane miejsce. **Wska�
 
 ## Pliki i kopie zapasowe
 
-Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.
+Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, przekierowania notatek (`.atlas-note-moves.json`), profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.
 
 - **Mapy** — `MAP_DIR` jest montowany tylko do odczytu. Zmieniaj `title` swobodnie, a `id` zachowaj, aby przypisane zaznaczenia pozostały na mapie. Podmiana PNG pod tą samą nazwą zachowa ich pozycje, jeśli obraz ma ten sam kadr, orientację i proporcje.
 - **Profile** — `profiles.json` ustala listę przy jej inicjalizacji. Po zapisaniu listy aplikacja wczytuje ją z `.atlas-players.json` i zachowuje zmiany kolorów wprowadzone przez graczy.

@@ -11,11 +11,12 @@ import {
 import { notePreview, revealNoteSearch, scrollToFragment, splitFrontmatter } from './markdown'
 import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
 import { noteTools } from './note-tools'
+import { noteImages } from './note-images'
 import { pdfExport } from './pdf-export'
 import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-authors'
 import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
-import { mobileSidebar } from './sidebar'
+import { compactWorkspaceQuery, mobileSidebar } from './sidebar'
 import { noteSearch, type SearchTarget } from './note-search'
 import { historyDiff } from './note-history-diff'
 import type { ShareTarget } from './share-links'
@@ -31,7 +32,7 @@ type State = {
   orphan?: { key: string; draft: Draft }
   conflict?: Note
   timer?: number
-  busy?: 'save' | 'delete' | 'restore'
+  busy?: 'save' | 'delete' | 'restore' | 'move'
   composing: boolean
   missing?: boolean
   problem?: string
@@ -65,6 +66,23 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
 
 const historyPlural = new Intl.PluralRules('pl')
 
+function protectNoteScroll(pane: HTMLElement) {
+  const compact = matchMedia(compactWorkspaceQuery)
+  let start: Touch | undefined
+  pane.addEventListener('touchstart', (event) => {
+    start = compact.matches && event.touches.length === 1 ? event.touches[0] : undefined
+  }, { passive: true })
+  // iOS Safari can still refresh at the top despite CSS overscroll containment.
+  pane.addEventListener('touchmove', (event) => {
+    if (!start || !event.cancelable || event.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1.01) return
+    const touch = event.touches[0]
+    const dy = touch.clientY - start.clientY
+    if (touch.identifier === start.identifier && dy > Math.abs(touch.clientX - start.clientX) && pane.scrollTop <= 1) {
+      event.preventDefault()
+    }
+  }, { passive: false })
+}
+
 export class NotesView {
   private readonly list: HTMLElement
   private readonly showList: ReturnType<typeof mobileSidebar>
@@ -77,6 +95,7 @@ export class NotesView {
   private readonly editorHost: HTMLElement
   private readonly modes = new Compartment()
   private readonly tools: ReturnType<typeof noteTools>
+  private readonly images: ReturnType<typeof noteImages>
   private readonly authorship: NoteAuthorship
   private editorMode = readStorage('markdownMode') === 'source' ? 'source' : 'live'
   private readonly openWikiPicker: ReturnType<typeof wikiPicker>
@@ -84,6 +103,8 @@ export class NotesView {
   private readonly editButton: HTMLButtonElement
   private readonly saveButton: HTMLButtonElement
   private readonly deleteButton: HTMLButtonElement
+  private readonly moveButton: HTMLButtonElement
+  private readonly moveDialog: HTMLDialogElement
   private readonly historyButton: HTMLButtonElement
   private readonly shareButton: HTMLButtonElement
   private readonly more: HTMLDetailsElement
@@ -116,6 +137,7 @@ export class NotesView {
     this.message = select(root, '#note-message')
     this.status = select(root, '#note-status')
     this.preview = select(root, '#note-preview')
+    protectNoteScroll(this.preview)
     this.writePane = select(root, '#note-write')
     this.editorHost = select(root, '#note-editor')
     this.openWikiPicker = wikiPicker(root)
@@ -123,6 +145,8 @@ export class NotesView {
     this.editButton = select(root, '#note-edit')
     this.saveButton = select(root, '#note-save')
     this.deleteButton = select(root, '#note-delete')
+    this.moveButton = select(root, '#note-move-open')
+    this.moveDialog = select(root, '#note-move')
     this.historyButton = select(root, '#note-history-open')
     this.shareButton = select(root, '#note-share')
     this.more = select(root, '#note-more')
@@ -140,6 +164,7 @@ export class NotesView {
     this.editButton.addEventListener('click', () => this.mode(true))
     this.saveButton.addEventListener('click', () => { if (this.state) void this.save(this.state, true) })
     this.deleteButton.addEventListener('click', () => { if (this.state) void this.remove(this.state) })
+    this.moveButton.addEventListener('click', () => this.openMove())
     this.historyButton.addEventListener('click', () => this.openHistory())
     this.shareButton.addEventListener('click', () => {
       if (this.state?.server) this.share({ note: this.state.path })
@@ -161,9 +186,13 @@ export class NotesView {
       })
     }
     showMode()
+    this.images = noteImages(root, (view) => this.editor === view && Boolean(this.state?.server), (paths) => {
+      this.setIndex({ ...this.index, assets: [...new Set([...this.index.assets, ...paths])] })
+      void this.refreshIndex().catch(() => {})
+    })
     this.tools = noteTools(root, () => this.editor, () => Boolean(this.state?.composing), (view) => {
       if (this.state) this.openWikiPicker(view, this.state.path, () => this.index)
-    })
+    }, (view) => { if (this.state) this.images.pick(view, this.state.path) })
     this.preview.addEventListener('click', (event) => {
       const link = (event.target as Element).closest<HTMLElement>('a[data-note]')
       if (!link?.dataset.note) return
@@ -230,6 +259,9 @@ export class NotesView {
   async open(path: string, fragment = '', { initial, target, shared = false }: {
     initial?: Note; target?: SearchTarget; shared?: boolean
   } = {}) {
+    const moved = this.index.redirects?.find(([from]) => from === path)?.[1]
+    // Keep an earlier local draft accessible from the catalog.
+    if (!initial && moved && (shared || !draftPaths().has(path))) path = moved
     const navigation = ++this.navigation
     this.showList(false)
     this.notice = ''
@@ -245,6 +277,7 @@ export class NotesView {
     }
     if (path !== this.state?.path || initial) {
       if (this.state?.draft && !this.state.composing) void this.save(this.state)
+      this.images.clear(this.editor)
       this.editor?.destroy()
       this.editor = undefined
       this.previewKey = undefined
@@ -294,8 +327,16 @@ export class NotesView {
     const previous = state.server?.revision
     try {
       const note = await state.reader.get()
-      if (state.busy || state.composing || state.server?.revision !== previous) return
-      this.accept(state, note)
+      if (this.state !== state || state.busy || state.composing || state.server?.revision !== previous) return
+      if (note.path !== state.path) {
+        if (state.draft || state.orphan) this.markMissing(state)
+        else {
+          this.states.delete(state.path)
+          this.embedReaders.delete(state.path)
+          await this.open(note.path, this.fragment?.id, { initial: note, shared: this.fragment?.shared })
+          return
+        }
+      } else this.accept(state, note)
     } catch (error) {
       if (state.busy || state.composing || state.server?.revision !== previous) return
       if (error instanceof ApiError && error.status === 404) this.markMissing(state)
@@ -476,6 +517,7 @@ export class NotesView {
           this.modes.of(this.editorMode === 'live' ? liveMarkdown : []),
           wikiCompletion(state.path, () => this.index, (path) => this.readLinkedNote(path)),
           this.tools.extension,
+          this.images.extension(state.path),
           this.authorship.extension(),
           Prec.high(keymap.of([
             { key: 'Mod-s', run: () => { void this.save(state, true); return true } },
@@ -500,6 +542,7 @@ export class NotesView {
         ],
       }),
     })
+    protectNoteScroll(this.editor.scrollDOM)
     this.editor.contentDOM.addEventListener('compositionstart', () => {
       state.composing = true
       window.clearTimeout(state.timer)
@@ -580,6 +623,62 @@ export class NotesView {
     }
   }
 
+  private openMove() {
+    const state = this.state
+    if (!state?.server || state.busy || state.draft || state.orphan || state.composing) return
+    const dialog = this.moveDialog
+    const form = select<HTMLFormElement>(dialog, 'form')
+    const name = select<HTMLInputElement>(form, '[name="name"]')
+    const folder = select<HTMLSelectElement>(form, '[name="folder"]')
+    const status = select(form, '.form-error')
+    const submit = select<HTMLButtonElement>(form, '[type="submit"]')
+    const cancel = select<HTMLButtonElement>(form, '[data-close]')
+    const directory = state.path.split('/').slice(0, -1).join('/')
+    name.value = noteName(state.path)
+    const directories = [...new Set([...this.index.directories, ...(directory ? [directory] : [])])].sort(sortPolish)
+    folder.replaceChildren(new Option('Katalog główny', ''), ...directories.map((value) => new Option(value, value)))
+    folder.value = directory
+    status.textContent = ''
+    cancel.onclick = () => dialog.close()
+    dialog.oncancel = (event) => { if (state.busy === 'move') event.preventDefault() }
+    form.onsubmit = async (event) => {
+      event.preventDefault()
+      if (state !== this.state || !state.server || state.draft || state.busy || state.orphan || state.composing) return
+      state.busy = 'move'
+      const body = { name: name.value, folder: folder.value, baseRevision: state.server.revision }
+      name.disabled = folder.disabled = submit.disabled = cancel.disabled = true
+      status.textContent = ''
+      this.renderStatus()
+      let result: Note | undefined
+      try {
+        result = await request<Note>(`/api/notes/move?path=${encodeURIComponent(state.path)}`, 'POST', body)
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409 && error.data.current) {
+          this.accept(state, error.data.current as Note)
+          status.textContent = 'Notatka zmieniła się w międzyczasie. Sprawdź treść i spróbuj ponownie.'
+        } else status.textContent = errorMessage(error)
+      } finally {
+        state.busy = undefined
+        name.disabled = folder.disabled = submit.disabled = cancel.disabled = false
+        this.render()
+      }
+      if (!result) return
+      dialog.close()
+      if (result.path === state.path) return
+      this.states.delete(state.path)
+      this.embedReaders.delete(state.path)
+      await this.open(result.path, '', { initial: result })
+      if (this.state?.path === result.path) {
+        this.notice = 'Zapisano nową ścieżkę notatki.'
+        this.renderStatus()
+        this.editButton.focus({ preventScroll: true })
+      }
+      void this.refreshIndex().catch(() => {})
+    }
+    dialog.showModal()
+    name.select()
+  }
+
   private async remove(state: State) {
     if (!state.server || state.busy || state.draft || state.orphan || state.composing) return
     if (!window.confirm(`Przenieść „${noteName(state.path)}” do kosza? Notatka zniknie z katalogu dla wszystkich graczy.`)) return
@@ -608,6 +707,7 @@ export class NotesView {
     this.states.delete(state.path)
     this.embedReaders.delete(state.path)
     if (this.state === state) {
+      this.images.clear(this.editor)
       this.editor?.destroy()
       this.editor = undefined
       this.state = undefined
@@ -623,13 +723,16 @@ export class NotesView {
     const state = this.state
     const problem = state?.mutationProblem ?? state?.problem
     const status = state?.conflict ? 'Konflikt' : state?.busy === 'delete' ? 'Przenoszenie do kosza…'
-      : state?.busy === 'restore' ? 'Przywracanie…' : state?.busy ? 'Zapisywanie…' : problem
+      : state?.busy === 'restore' ? 'Przywracanie…' : state?.busy === 'move' ? 'Przenoszenie…'
+      : state?.busy ? 'Zapisywanie…' : problem
       ?? (this.notice || (state?.draft ? 'Niezapisane' : state?.server ? 'Zapisano' : ''))
     this.status.textContent = status
     this.status.dataset.tone = state?.conflict || problem ? 'warning' : state?.draft || state?.busy ? 'pending' : 'ok'
     select(this.historyDialog, '#note-history-guard').hidden = !state?.draft
     this.saveButton.hidden = !state?.draft
     this.saveButton.disabled = !state?.draft || Boolean(state.busy || state.composing || state.conflict || state.missing)
+    this.moveButton.hidden = !state?.server
+    this.moveButton.disabled = Boolean(state?.busy || state?.draft || state?.orphan || state?.composing)
     this.deleteButton.hidden = !state?.server
     this.deleteButton.disabled = Boolean(state?.busy || state?.draft || state?.orphan || state?.composing)
     this.historyButton.hidden = !state?.server

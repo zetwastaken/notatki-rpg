@@ -1,12 +1,14 @@
 import express from 'express'
 import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
-import { checkedRoot, HttpError, missing, revision } from './files.mjs'
+import { checkedRoot, HttpError, missing, revision, serialQueue } from './files.mjs'
 import { notesStore } from './notes.mjs'
+import { noteImageUploader } from './note-images.mjs'
 import { mapsStore } from './maps.mjs'
 import { profilesStore } from './profiles.mjs'
 import { knowledgeExport } from './pdf-export.mjs'
 import { liveMap } from './live-map.mjs'
+import { noteImageLimit } from '../shared/note-images.mjs'
 
 function unchanged(req, res, key) {
   const tag = `"${key}"`
@@ -43,9 +45,13 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   ])
   const profiles = await profilesStore(players, profileChoices)
   const notes = notesStore(players, playerConfig, (id) => profiles.list().find(({ aliases }) => aliases?.includes(id))?.id ?? id)
+  const uploadImage = noteImageUploader(players, playerConfig)
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
+  const write = serialQueue()
+  const references = (operation) => write('note-paths', operation)
+  await notes.recover(maps.relinkNote)
   const live = liveMap(mapConfig)
   const exportPdf = knowledgeExport(notes, maps, profiles)
   const app = express()
@@ -55,6 +61,13 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     res.set('Referrer-Policy', 'no-referrer')
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     next()
+  })
+  app.post('/api/notes/images', (req, _res, next) => {
+    if (!req.is('application/octet-stream')) throw new HttpError(415, 'Prześlij plik zdjęcia.')
+    if (!actor(req)) throw new HttpError(403, 'Wybierz profil, aby dodać zdjęcie.')
+    next()
+  }, express.raw({ type: 'application/octet-stream', limit: noteImageLimit, inflate: false }), async (req, res) => {
+    res.status(201).json(await uploadImage(req.body))
   })
   app.use('/api', (req, _res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json')) {
@@ -82,10 +95,10 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     res.json(await maps.modifyLayers(req.params.id, req.body, actor(req)))
   })
   app.post('/api/maps/:id/features', async (req, res) => {
-    res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req)))
+    res.status(201).json(await references(() => maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req))))
   })
   app.patch('/api/maps/:id/features/:featureId', async (req, res) => {
-    res.json(await maps.mutate(req.params.id, 'update', req.params.featureId, req.body, actor(req)))
+    res.json(await references(() => maps.mutate(req.params.id, 'update', req.params.featureId, req.body, actor(req))))
   })
   app.delete('/api/maps/:id/features/:featureId', async (req, res) => {
     res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body, actor(req)))
@@ -120,6 +133,10 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body, actor(req))))
   app.post('/api/notes/folders', async (req, res) => res.status(201).json(await notes.createFolder(req.body)))
   app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body, actor(req))))
+  app.post('/api/notes/move', async (req, res) => {
+    const note = await references(() => notes.move(req.query.path, req.body, actor(req), maps.relinkNote, maps.checkNoteMove))
+    res.json(note)
+  })
   app.post('/api/notes/restore', async (req, res) => res.json(await notes.restore(req.query.path, req.body, actor(req))))
   app.delete('/api/notes/file', async (req, res) => {
     await notes.remove(req.query.path, req.body, actor(req))

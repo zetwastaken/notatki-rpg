@@ -39,7 +39,7 @@ function withIcon(control: HTMLButtonElement, icon: string) {
 }
 
 export function noteTools(root: HTMLElement, editor: () => EditorView | undefined,
-  composing: () => boolean, insertLink: (view: EditorView) => void) {
+  composing: () => boolean, insertLink: (view: EditorView) => void, insertImage: (view: EditorView) => void) {
   const host = select(root, '.markdown-tools')
   const toolbar = select(host, '#markdown-tools')
   const panels = select(host, '.note-tool-panels')
@@ -109,7 +109,9 @@ export function noteTools(root: HTMLElement, editor: () => EditorView | undefine
   }
 
   const format = menu('note-format-options', 'Formatuj', 'Aa', inline)
-  menu('note-insert-options', 'Wstaw', '+', blocks)
+  menu('note-insert-options', 'Wstaw', '+', [
+    { label: 'Zdjęcie', icon: '▧', run: insertImage }, ...blocks,
+  ])
   actionButtons(toolbar, [link], true)
   const historyTool = (label: string, icon: string, command: typeof undo) => {
     const control = withIcon(button('', () => {
