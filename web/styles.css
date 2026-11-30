@@ -247,13 +247,33 @@ h2 { font-size: 1.45rem }
   box-shadow: none;
 }
 .live-map-banner {
-  display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between;
-  gap: .5rem; padding: .26rem .75rem; color: var(--ink); background: var(--panel);
-  border-inline-start: 3px solid var(--actor-color, var(--gold)); border-bottom: 1px solid var(--line);
-  font-size: .88rem; font-weight: 650; overflow-wrap: anywhere;
+  --live-color: var(--actor-color, var(--gold));
+  display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .45rem .8rem; padding: .4rem .8rem; color: var(--ink); background: var(--panel);
+  border-inline-start: 4px solid var(--live-color); border-bottom: 1px solid var(--line);
 }
-.live-map-banner button { flex: none }
-#app:has(#maps[data-live-presenting]:not([hidden])) #live-map-join { display: none }
+.live-map-banner[data-state="joined"] {
+  --live-color: #247250;
+  background: color-mix(in srgb, var(--panel) 91%, var(--live-color));
+}
+:root[data-theme="dark"] .live-map-banner[data-state="joined"] { --live-color: #83d2a3 }
+.live-map-status { display: flex; flex: 1 1 10rem; align-items: center; gap: .6rem; min-width: 0 }
+.live-map-indicator {
+  display: grid; place-items: center; flex: none; width: 1.55rem; height: 1.55rem;
+  border: 1px solid var(--line-strong); border-radius: 50%;
+}
+.live-map-indicator::before { content: ''; width: .5rem; height: .5rem; border-radius: 50%; background: var(--live-color) }
+[data-state="joined"] .live-map-indicator { border-color: var(--live-color); color: var(--live-color) }
+[data-state="joined"] .live-map-indicator::before { content: '✓'; width: auto; height: auto; background: none; font-weight: 800 }
+[data-state="waiting"] .live-map-indicator::before { background: transparent; border: 1px solid currentColor }
+.live-map-copy { display: grid; gap: .08rem; min-width: 0; line-height: 1.25; overflow-wrap: anywhere }
+.live-map-copy strong { font-size: .94rem }
+.live-map-copy span { color: var(--muted); font-size: .79rem }
+.live-map-copy :empty, .live-map-actions:not(:has(button:not([hidden]))) { display: none }
+.live-map-actions { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto }
+.live-map-actions button { padding-inline: .65rem }
+#app:has(#maps[data-live-on-map]:not([hidden])) #live-map-join { display: none }
+#app:has(#maps[data-live-presenting]:not([hidden])) .live-map-actions { display: none }
 #live-map-input { position: absolute; inset: 0; z-index: 490; touch-action: none; cursor: crosshair }
 .live-map-pane { z-index: 640; pointer-events: none }
 .live-map-pointer-mark { position: relative; display: flex; align-items: center; width: 20px; height: 20px }
