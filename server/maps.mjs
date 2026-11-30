@@ -1,5 +1,6 @@
 import { access, lstat, mkdir } from 'node:fs/promises'
 import { constants } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { colorOwner, nextMapColor } from '../shared/map-colors.mjs'
 import { featureLayerId, markerIcons, playerLayer, playerLayerId, shapeNames } from '../shared/map-layers.mjs'
@@ -322,7 +323,10 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
         }
         const colorBinding = paint.colorBy === undefined ? {} : { colorBy: paint.colorBy }
         if (next.kind === 'area') checkEdges(next.coordinates)
-        if (next.notePath && next.notePath !== feature?.notePath) await getNote(next.notePath)
+        if (next.notePath && next.notePath !== feature?.notePath) {
+          const linked = await getNote(next.notePath)
+          next.notePath = linked?.path ?? next.notePath
+        }
         if (action === 'create') {
           current = {
             ...next, ...colorBinding, id: featureId, author: author.trim(), version: 1, createdAt: now, updatedAt: now,
@@ -354,8 +358,36 @@ export async function mapsStore(playerRoot, mapRoot, config, getNote) {
     })
   }
 
+  async function relinkNote(from, to, actor) {
+    for (const map of maps.values()) {
+      await write(map.id, async () => {
+        const overlay = await readOverlay(map)
+        const features = overlay.features.filter((feature) => feature.notePath === from)
+        if (!features.length) return
+        const at = new Date().toISOString()
+        for (const feature of features) {
+          feature.notePath = to
+          feature.version++
+          feature.updatedAt = at
+          if (actor) {
+            feature.editedBy = actor
+            overlay.history = [{
+              id: randomUUID(), at, action: 'update', featureId: feature.id, actor,
+              kind: feature.kind, label: feature.label, changes: ['Powiązana notatka'],
+            }, ...(overlay.history ?? [])].slice(0, historyLimit)
+          }
+        }
+        await saveOverlay(map, overlay)
+      })
+    }
+  }
+
   return {
-    list, image, mutate, modifyLayers,
+    list, image, mutate, modifyLayers, relinkNote,
+    checkNoteMove: async () => {
+      // A damaged overlay might contain a link. Detect it before any note is moved.
+      for (const map of maps.values()) await write(map.id, () => readOverlay(map))
+    },
     overlay: (id) => {
       const map = getMap(id)
       return write(map.id, async () => publicOverlay(await readOverlay(map)))
