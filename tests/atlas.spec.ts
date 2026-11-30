@@ -1261,3 +1261,33 @@ test('a pinch zooms the map without adding a vertex in drawing mode', async ({ p
   await expect(page.locator('#draw-actions')).toContainText('wstawić pinezkę')
   expect((await overlay()).revision).toBe(revision)
 })
+
+test('players can attach a photo and paste an image into either note editor', async ({ page }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch photo insertion.')
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6ioAAAAASUVORK5CYII=', 'base64')
+  const name = 'Zdjęcia ' + info.project.name
+  await enter(page, 'Fotograf ' + info.project.name)
+  await create(page, name)
+  await page.getByRole('button', { name: 'Wstaw', exact: false }).first().click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Zdjęcie', exact: false }).click()
+  await (await chooser).setFiles({ name: 'Ręczny szkic.png', mimeType: 'image/png', buffer: png })
+  await expect(page.locator('.cm-content')).toContainText('Ręczny szkic')
+  await page.getByRole('button', { name: 'Markdown', exact: true }).click()
+  await page.locator('.cm-content').evaluate((editor, bytes) => {
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(bytes)], 'Wklejony szkic.png', { type: 'image/png' }))
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, [...png])
+  await expect(page.locator('.cm-content')).toContainText('Wklejony szkic')
+  await page.getByRole('button', { name: 'Gotowe', exact: true }).click()
+  for (const label of ['Ręczny szkic', 'Wklejony szkic']) {
+    const image = page.locator('#note-preview').getByRole('img', { name: label })
+    await expect(image).toBeVisible()
+    await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1)
+  }
+  await expect.poll(async () => {
+    const result = await page.request.get('/api/notes/file', { params: { path: name + '.md' } })
+    return (await result.json()).text
+  }).toMatch(/!\[Wklejony szkic\]\(\.\/Za%C5%82%C4%85czniki\//u)
+})

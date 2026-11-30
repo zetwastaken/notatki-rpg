@@ -582,3 +582,33 @@ test('vault-relative links resolve from the configured public root and preserve 
   assert.equal(resolveLink('Notatki graczy/Tajne', from, files, wiki), undefined)
   assert.equal(resolveLink('Notatki graczy/Miasto', from, files, { wiki: true }), undefined)
 })
+
+test('uploaded note images are deduplicated, indexed and restricted to the configured vault', async (t) => {
+  const { root, players } = await vault(t)
+  const notes = notesStore(players, { assetDirectories: ['Publiczne/Ilustracje'] })
+  const image = fixturePng(32, 32)
+  const uploads = await Promise.all([notes.uploadImage(image), notes.uploadImage(image)])
+  assert.deepEqual(uploads[0], uploads[1])
+  const { path: attachment } = uploads[0]
+  assert.match(attachment, /^Publiczne\/Ilustracje\/[a-f0-9]{64}\.png$/u)
+  assert.deepEqual((await notes.list()).assets, [attachment])
+  assert.deepEqual((await notes.list()).directories, ['Publiczne', 'Załączniki', '_templates'])
+  const { handle, type } = await notes.asset(attachment)
+  try {
+    assert.equal(type, 'image/png')
+    assert.deepEqual(await handle.readFile(), image)
+  } finally {
+    await handle.close()
+  }
+
+  await assert.rejects(notes.uploadImage(Buffer.from('<svg/>')), { status: 415 })
+  await assert.rejects(notes.uploadImage(Buffer.alloc(10 * 1024 * 1024 + 1)), { status: 413 })
+  await symlink(root, path.join(players, 'Poza'))
+  await assert.rejects(notesStore(players, { assetDirectories: ['Poza/Ilustracje'] }).uploadImage(image), { status: 404 })
+
+  const defaults = notesStore(players)
+  const { path: defaultUpload } = await defaults.uploadImage(image)
+  await writeFile(path.join(players, 'Załączniki RPG', 'Stara notatka.md'), 'tekst')
+  assert.deepEqual((await defaults.list()).assets, [defaultUpload])
+  assert.deepEqual((await defaults.list()).notes, ['Załączniki RPG/Stara notatka.md'])
+})
