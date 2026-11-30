@@ -3,6 +3,7 @@
   display: grid;
   grid-template:
     "modes actions" auto
+    "image-status image-status" auto
     "reference reference" auto
     "editor editor" minmax(0, 1fr) / max-content minmax(0, 1fr);
   flex: 1;
@@ -18,6 +19,8 @@
   align-items: center;
   padding: .17rem .5rem;
 }
+#note-image-status { grid-area: image-status; margin: 0; }
+#note-image-status:not(:empty) { padding: .35rem .65rem; }
 #merge-reference { grid-area: reference }
 #note-editor { grid-area: editor }
 .markdown-tools {
@@ -94,6 +97,7 @@
   #note-write {
     grid-template:
       "modes" auto
+      "image-status" auto
       "reference" auto
       "editor" minmax(0, 1fr)
       "actions" auto / minmax(0, 1fr);

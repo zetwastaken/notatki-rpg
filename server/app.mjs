@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { checkedRoot, HttpError, missing, revision, serialQueue } from './files.mjs'
 import { notesStore } from './notes.mjs'
+import { noteImageUploader } from './note-images.mjs'
 import { mapsStore } from './maps.mjs'
 import { profilesStore } from './profiles.mjs'
 import { knowledgeExport } from './pdf-export.mjs'
 import { liveMap } from './live-map.mjs'
+import { noteImageLimit } from '../shared/note-images.mjs'
 
 function unchanged(req, res, key) {
   const tag = `"${key}"`
@@ -43,6 +45,7 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   ])
   const profiles = await profilesStore(players, profileChoices)
   const notes = notesStore(players, playerConfig, (id) => profiles.list().find(({ aliases }) => aliases?.includes(id))?.id ?? id)
+  const uploadImage = noteImageUploader(players, playerConfig)
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
@@ -58,6 +61,13 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     res.set('Referrer-Policy', 'no-referrer')
     res.set('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     next()
+  })
+  app.post('/api/notes/images', (req, _res, next) => {
+    if (!req.is('application/octet-stream')) throw new HttpError(415, 'Prześlij plik zdjęcia.')
+    if (!actor(req)) throw new HttpError(403, 'Wybierz profil, aby dodać zdjęcie.')
+    next()
+  }, express.raw({ type: 'application/octet-stream', limit: noteImageLimit, inflate: false }), async (req, res) => {
+    res.status(201).json(await uploadImage(req.body))
   })
   app.use('/api', (req, _res, next) => {
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.is('application/json')) {

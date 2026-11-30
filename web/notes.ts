@@ -11,6 +11,7 @@ import {
 import { notePreview, revealNoteSearch, scrollToFragment, splitFrontmatter } from './markdown'
 import { frontmatterEnd, liveMarkdown, obsidianMarkdown } from './live-markdown'
 import { noteTools } from './note-tools'
+import { noteImages } from './note-images'
 import { pdfExport } from './pdf-export'
 import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-authors'
 import { wikiCompletion, wikiPicker } from './wiki-completion'
@@ -94,6 +95,7 @@ export class NotesView {
   private readonly editorHost: HTMLElement
   private readonly modes = new Compartment()
   private readonly tools: ReturnType<typeof noteTools>
+  private readonly images: ReturnType<typeof noteImages>
   private readonly authorship: NoteAuthorship
   private editorMode = readStorage('markdownMode') === 'source' ? 'source' : 'live'
   private readonly openWikiPicker: ReturnType<typeof wikiPicker>
@@ -184,9 +186,13 @@ export class NotesView {
       })
     }
     showMode()
+    this.images = noteImages(root, (view) => this.editor === view && Boolean(this.state?.server), (paths) => {
+      this.setIndex({ ...this.index, assets: [...new Set([...this.index.assets, ...paths])] })
+      void this.refreshIndex().catch(() => {})
+    })
     this.tools = noteTools(root, () => this.editor, () => Boolean(this.state?.composing), (view) => {
       if (this.state) this.openWikiPicker(view, this.state.path, () => this.index)
-    })
+    }, (view) => { if (this.state) this.images.pick(view, this.state.path) })
     this.preview.addEventListener('click', (event) => {
       const link = (event.target as Element).closest<HTMLElement>('a[data-note]')
       if (!link?.dataset.note) return
@@ -271,6 +277,7 @@ export class NotesView {
     }
     if (path !== this.state?.path || initial) {
       if (this.state?.draft && !this.state.composing) void this.save(this.state)
+      this.images.clear(this.editor)
       this.editor?.destroy()
       this.editor = undefined
       this.previewKey = undefined
@@ -510,6 +517,7 @@ export class NotesView {
           this.modes.of(this.editorMode === 'live' ? liveMarkdown : []),
           wikiCompletion(state.path, () => this.index, (path) => this.readLinkedNote(path)),
           this.tools.extension,
+          this.images.extension(state.path),
           this.authorship.extension(),
           Prec.high(keymap.of([
             { key: 'Mod-s', run: () => { void this.save(state, true); return true } },
@@ -699,6 +707,7 @@ export class NotesView {
     this.states.delete(state.path)
     this.embedReaders.delete(state.path)
     if (this.state === state) {
+      this.images.clear(this.editor)
       this.editor?.destroy()
       this.editor = undefined
       this.state = undefined

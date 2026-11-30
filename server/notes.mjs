@@ -1,5 +1,6 @@
 import { link, lstat, mkdir, mkdtemp, readdir, rename, rm, unlink } from 'node:fs/promises'
 import path from 'node:path'
+import { defaultImageFolder, uploadedImageName } from './note-images.mjs'
 import { noteHistory } from './history.mjs'
 import { rewriteMoveLinks } from './note-move-links.mjs'
 import { noteMoves } from './note-moves.mjs'
@@ -65,6 +66,8 @@ export function notesStore(root, config = {}, actorId) {
     throw new Error('Katalogi szablonów i załączników muszą być rozłączne.')
   }
   const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
+  const implicitUpload = (name) => !assetDirs.length && path.posix.dirname(name) === defaultImageFolder
+    && uploadedImageName.test(path.posix.basename(name)) && !reserved(name)
   const write = serialQueue()
   const campaign = serialQueue()
   const moves = noteMoves(root)
@@ -118,7 +121,7 @@ export function notesStore(root, config = {}, actorId) {
           if (!assetMode) directories.push(candidate)
           await walk(path.join(folder, entry.name), candidate, assetMode)
         } else if (entry.isFile()) {
-          if (assetMode && assetTypes.has(extension(name))) assets.push(candidate)
+          if ((assetMode && assetTypes.has(extension(name))) || (includeAssets && implicitUpload(candidate))) assets.push(candidate)
           if (!assetMode && extension(name) === '.md') notes.push(candidate)
         }
       }
@@ -348,7 +351,7 @@ export function notesStore(root, config = {}, actorId) {
   async function asset(value) {
     const name = relativePath(value)
     const type = assetTypes.get(extension(name))
-    if (!type || !assetDirs.some((folder) => inDirectory(name, folder))) throw missing()
+    if (!type || (!assetDirs.some((folder) => inDirectory(name, folder)) && !implicitUpload(name))) throw missing()
     return { handle: await openFile(await locate(root, name)), type }
   }
 

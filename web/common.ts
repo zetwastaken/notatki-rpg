@@ -77,9 +77,10 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(url: string, method: string, payload: unknown): Promise<T> {
+  const binary = payload instanceof Blob
   const response = await fetch(url, {
-    method, headers: { 'Content-Type': 'application/json', 'X-Atlas-Device': deviceToken() }, body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(8000),
+    method, headers: { 'Content-Type': binary ? 'application/octet-stream' : 'application/json', 'X-Atlas-Device': deviceToken() },
+    body: binary ? payload : JSON.stringify(payload), signal: AbortSignal.timeout(binary ? 30000 : 8000),
   })
   if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => ({})))
   return response.json()
