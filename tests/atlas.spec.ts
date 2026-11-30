@@ -148,6 +148,64 @@ test('a copied pin link opens its map and reveals its hidden layer', async ({ pa
   } finally { await other.close() }
 })
 
+test('players can point and draw live across devices without saving map changes', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone', 'android'].includes(info.project.name), 'Covers desktop and both phone engines.')
+  const context = await browser.newContext({ baseURL })
+  try {
+    const other = await context.newPage()
+    await Promise.all([enter(page, 'Prowadzący'), enter(other, 'Obserwator')])
+    await choose(other, 'Dziennik wyprawy')
+    if (await page.locator('#maps-show').isVisible()) await page.locator('#maps-show').click()
+    await page.getByRole('button', { name: 'Wiszące slumsy' }).click()
+    const overlay = '/api/maps/wiszace-slumsy/overlay'
+    const original = await (await page.request.get(overlay)).json()
+    await page.getByRole('button', { name: 'Na żywo', exact: true }).click()
+    const banner = other.locator('#live-map-banner')
+    await expect(banner).toContainText('Prowadzący pokazuje mapę na żywo')
+    await banner.getByRole('button', { name: 'Dołącz' }).click()
+    await expect(other.locator('#map-title')).toHaveText('Wiszące slumsy')
+    await expect(other.getByRole('button', { name: 'Na żywo', exact: true })).toBeDisabled()
+    await expect(page.locator('#live-map-input')).toBeVisible()
+    await mapTap(page, .42, .5, info.project.name !== 'desktop')
+    await expect(other.locator('.live-map-pointer-label')).toHaveText('Prowadzący')
+    await expect(other.locator('.live-map-pointer-dot')).toBeVisible()
+    await expect(other.locator('.live-map-pointer-dot')).toHaveCount(0)
+
+    const tools = page.getByRole('group', { name: 'Narzędzia pokazu na żywo' })
+    await tools.getByRole('button', { name: 'Przesuń' }).click()
+    await expect(page.locator('#live-map-input')).toBeHidden()
+    await tools.getByRole('button', { name: 'Rysuj' }).click()
+    await expect(page.locator('#live-map-input')).toBeVisible()
+    const image = (await page.locator('.map-source').boundingBox())!
+    const x = image.x + image.width * .35
+    const y = image.y + image.height * .5
+    if (info.project.name === 'android') {
+      const cdp = await page.context().newCDPSession(page)
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 32, y: y + 14 }] })
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    } else if (info.project.name === 'iphone') await page.touchscreen.tap(x, y)
+    else {
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + 32, y + 14, { steps: 6 })
+      await page.mouse.up()
+    }
+    const strokes = other.locator('.live-map-stroke')
+    await expect(strokes).toHaveCount(1)
+    await other.reload()
+    await expect(strokes).toHaveCount(1)
+    await tools.getByRole('button', { name: 'Wyczyść' }).click()
+    await expect(strokes).toHaveCount(0)
+    await tools.getByRole('button', { name: 'Zakończ' }).click()
+    await expect(banner).toBeHidden()
+    expect(await (await page.request.get(overlay)).json()).toEqual(original)
+    await other.getByRole('button', { name: 'Na żywo', exact: true }).click()
+    await expect(page.locator('#live-map-banner')).toContainText('Obserwator pokazuje mapę na żywo')
+    await other.getByRole('button', { name: 'Zakończ' }).click()
+  } finally { await context.close() }
+})
+
 test('players create shared folders and put notes in a subfolder', async ({ page, browser, baseURL }, info) => {
   test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and mobile catalogs.')
   const other = await browser.newContext({ baseURL })

@@ -157,7 +157,7 @@ h2 { font-size: 1.45rem }
   background-position: center;
   background-size: cover;
 }
-#map-canvas { flex: 1; width: 100%; background: transparent; outline-offset: -2px }
+#map-canvas { flex: 1; width: 100%; z-index: 0; background: transparent; outline-offset: -2px }
 .leaflet-container { font: inherit }
 .leaflet-container .leaflet-image-layer { outline: 1px solid #66513b; box-shadow: 0 10px 30px #0c090699 }
 #map-canvas .leaflet-tooltip-pane { z-index: 550 }
@@ -246,6 +246,31 @@ h2 { font-size: 1.45rem }
   border-color: var(--line);
   box-shadow: none;
 }
+.live-map-banner {
+  display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between;
+  gap: .5rem; padding: .26rem .75rem; color: var(--ink); background: var(--panel);
+  border-inline-start: 3px solid var(--actor-color, var(--gold)); border-bottom: 1px solid var(--line);
+  font-size: .88rem; font-weight: 650; overflow-wrap: anywhere;
+}
+.live-map-banner button { flex: none }
+#app:has(#maps[data-live-presenting]:not([hidden])) #live-map-join { display: none }
+#live-map-input { position: absolute; inset: 0; z-index: 490; touch-action: none; cursor: crosshair }
+.live-map-pane { z-index: 640; pointer-events: none }
+.live-map-pointer-mark { position: relative; display: flex; align-items: center; width: 20px; height: 20px }
+.live-map-pointer-dot {
+  width: 20px; height: 20px; flex: none; border-radius: 50%;
+  background: var(--actor-color); border: 2px solid #fff8e7; box-shadow: 0 0 0 2px #1c130e, 0 0 14px var(--actor-color);
+}
+.live-map-pointer-label {
+  margin-inline-start: .38rem; padding: .14rem .36rem; white-space: nowrap;
+  color: #fff4dc; background: #211b15; border: 1px solid var(--actor-color); border-radius: 4px;
+  font: 650 .78rem/1.25 system-ui, sans-serif;
+}
+.live-map-stroke { filter: drop-shadow(0 1px 1px #17100c) }
+.live-map-tools { display: flex; flex: 1; flex-wrap: wrap; gap: .35rem }
+.live-map-tools [aria-pressed="true"] { color: #2b1b0d; background: #e2bc80; border-color: #efcf99 }
+#live-map-end { margin-inline-start: auto }
+[data-live-presenting] :is(.map-actions, #layer-toggle, #map-status, #live-map-start) { display: none }
 #layer-toggle[aria-pressed="true"] span { color: var(--gold) }
 #layer-toggle[aria-pressed="false"] { color: var(--muted) }
 .status { display: inline-flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--muted); overflow-wrap: anywhere }
@@ -734,6 +759,7 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
     display: none;
   }
   #app[data-keyboard] { padding-block-end: 0 }
+  #app[data-keyboard] > .live-map-banner { display: none }
   #app[data-keyboard] dialog {
     inset-block-start: max(.45rem, env(safe-area-inset-top));
     inset-block-end: auto;
@@ -780,6 +806,10 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
     padding: .4rem .65rem;
   }
   .map-footer #map-status { margin-inline-start: auto; min-width: 0 }
+  .map-footer #live-map-start { padding-inline: .55rem; white-space: nowrap }
+  .live-map-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .live-map-tools button { padding-inline: .4rem }
+  #live-map-end { margin-inline-start: 0; grid-column: 3 }
   .map-footer .map-actions #draw-tools {
     top: auto;
     bottom: calc(100% + .55rem);

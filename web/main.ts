@@ -186,7 +186,7 @@ function begin() {
   maps = new MapsView(mapSection, () => player!, resolvePlayer, () => index, (path) => {
     show('notes')
     void notes?.open(path)
-  }, share)
+  }, share, () => show('maps'))
   const target = readShareTarget(window.location.search)
   if (target) {
     if ('note' in target) {

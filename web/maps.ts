@@ -13,6 +13,7 @@ import { mapColorDialog, type ColorSelection } from './colors'
 import { mobileSidebar } from './sidebar'
 import { MapLayerPanel } from './map-layer-panel'
 import { iconName, markerGlyph, markerPicker } from './map-markers'
+import { LiveMap } from './live-map'
 import type { ShareTarget } from './share-links'
 import type { Feature, FeatureInput, MapInfo, NoteIndex, Operation, Overlay, Player, Point, Shape } from './types'
 
@@ -135,12 +136,14 @@ export class MapsView {
   private multiTouch = false
   private needsFit = false
   private sharedFeature?: { map: string; feature: string }
+  private readonly live: LiveMap
 
   constructor(
     private root: HTMLElement, private player: () => Player, private resolvePlayer: (player: Player) => Player,
     private index: () => NoteIndex,
     private openNote: (path: string) => void,
     private share: (target: ShareTarget) => void,
+    showMaps: () => void,
   ) {
     this.mapElement = select(root, '#map-canvas')
     this.showList = mobileSidebar(root, 'maps')
@@ -172,6 +175,15 @@ export class MapsView {
     this.map.setView([0, 0], 0)
     this.map.pm.setLang('pl')
     this.map.pm.setGlobalOptions({ snappable: false, allowSelfIntersection: false })
+    this.live = new LiveMap(root, this.map, () => this.info, () => this.prepareLive(), (id, view) => {
+      const info = this.configs.find((map) => map.id === id)
+      if (!info || !this.prepareLive()) return false
+      showMaps()
+      this.open(info)
+      this.resize()
+      this.map.fitBounds(view.map(latLng), { animate: false, padding: [12, 12] })
+      return true
+    })
     this.map.on('pm:create', ({ layer }) => this.created(layer as DrawLayer))
     this.map.on('click', ({ latlng }: L.LeafletMouseEvent) => {
       if (this.edit?.moving) this.moveTo(latlng)
@@ -234,6 +246,14 @@ export class MapsView {
     this.sharedFeature = target
   }
 
+  private prepareLive() {
+    if ((this.edit || this.tool) && !window.confirm('Zakończyć bieżącą edycję mapy i przejść do pokazu?')) return false
+    this.mode(false)
+    this.clearSelection()
+    this.layerPanel.close()
+    return true
+  }
+
   setMaps(configs: MapInfo[]) {
     if (this.configs === configs) {
       if (this.imageVersion === undefined && this.info) this.updateImage()
@@ -284,6 +304,7 @@ export class MapsView {
     this.needsFit = true
     this.resize()
     this.paint()
+    this.live.mapChanged()
     void this.poll()
   }
 
@@ -513,7 +534,7 @@ export class MapsView {
   }
 
   private shortcuts(event: KeyboardEvent) {
-    if (event.defaultPrevented || event.isComposing || (event.target as Element).closest('dialog[open]')) return
+    if (this.live.presenting || event.defaultPrevented || event.isComposing || (event.target as Element).closest('dialog[open]')) return
     if (this.edit && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault()
       if (!event.repeat) this.details.querySelector('form')?.requestSubmit()
@@ -711,7 +732,7 @@ export class MapsView {
   }
 
   private selectFeature(id: string) {
-    if (this.tool || this.edit) return
+    if (this.live.presenting || this.tool || this.edit) return
     this.layerPanel.close()
     this.selected = id
     this.renderDetails()
