@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
 async function enter(page: Page, nick: string) {
@@ -920,6 +920,7 @@ test('mobile navigation and editing controls fit a 320-pixel screen and a short 
   await expect(catalogButton).toHaveText('Katalog')
   await expect(catalogButton).toBeInViewport()
   expect((await catalogButton.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  expect((await page.locator('.notes-area .work-heading').boundingBox())!.height).toBeLessThanOrEqual(92)
   await page.locator('#note-edit').tap()
   await expect(page.locator('.cm-content')).toBeFocused()
   const toolbar = page.locator('#markdown-tools')
@@ -949,6 +950,50 @@ test('mobile navigation and editing controls fit a 320-pixel screen and a short 
   const shortcuts = page.getByRole('dialog', { name: 'Skróty klawiaturowe' })
   await shortcuts.getByRole('button', { name: 'Zamknij' }).tap()
   await expect(profile).toBeVisible()
+})
+
+test('mobile note panes scroll without passing a downward pull to the page', async ({ page }, info) => {
+  test.skip(!['iphone', 'android'].includes(info.project.name), 'Uses touch and the compact layout.')
+  await enter(page, 'Czytelnik')
+  const name = 'Kronika ' + randomUUID().slice(0, 6)
+  const created = await page.request.post('/api/notes', { data: { name } })
+  const note = await created.json()
+  const saved = await page.request.put('/api/notes/file?path=' + encodeURIComponent(note.path), {
+    data: { baseRevision: note.revision, text: 'Jeden wiersz kroniki.\n\n'.repeat(85) },
+  })
+  expect(saved.ok()).toBe(true)
+  await choose(page, name)
+
+  const swipe = (pane: Locator, dx: number, dy: number, fingers = 1) => pane.evaluate((node, move) => {
+    const send = (type: string, x: number, y: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      const touch = { identifier: 1, clientX: x, clientY: y }
+      Object.defineProperty(event, 'touches', { value: move.fingers === 1 ? [touch] : [touch, { ...touch, identifier: 2 }] })
+      return !node.dispatchEvent(event)
+    }
+    send('touchstart', 70, 120)
+    return send('touchmove', 70 + move.dx, 120 + move.dy)
+  }, { dx, dy, fingers })
+
+  const preview = page.locator('#note-preview')
+  await expect(page.locator('html')).toHaveCSS('overscroll-behavior-y', 'none')
+  await expect(preview).toHaveCSS('overscroll-behavior-y', 'contain')
+  expect(await swipe(preview, 0, 60)).toBe(true)
+  expect(await swipe(preview, 0, -60)).toBe(false)
+  expect(await swipe(preview, 65, 10)).toBe(false)
+  expect(await swipe(preview, 0, 60, 2)).toBe(false)
+
+  await preview.locator('.prose p').nth(20).scrollIntoViewIfNeeded()
+  await expect.poll(() => preview.evaluate((node) => node.scrollTop)).toBeGreaterThan(100)
+  expect(await swipe(preview, 0, 60)).toBe(false)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+
+  await page.locator('#note-edit').tap()
+  const editor = page.locator('#note-editor .cm-scroller')
+  await expect(editor).toHaveCSS('overscroll-behavior-y', 'contain')
+  await editor.evaluate((node) => { node.scrollTop = 0 })
+  expect(await swipe(editor, 0, 60)).toBe(true)
+  expect(await swipe(editor, 0, -60)).toBe(false)
 })
 
 test('mobile catalogs dismiss on an outside tap and return focus', async ({ page }, info) => {
