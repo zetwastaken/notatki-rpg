@@ -766,18 +766,33 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
     margin-block: 0;
     max-height: calc(var(--visible-height, 100dvh) - max(.9rem, env(safe-area-inset-top)));
   }
+  :root:has(#app[data-mobile-workspace] #notes:not([hidden])) { overscroll-behavior-y: none }
+  body:has(#app[data-mobile-workspace] #notes:not([hidden])) { overflow: hidden }
+  #app[data-mobile-workspace]:has(#notes:not([hidden])) > .masthead {
+    min-height: 0;
+    padding-block: .18rem;
+  }
+  #app[data-mobile-workspace]:has(#notes:not([hidden])) :is(.primary-nav button, #nick-show) { font-size: .88rem }
   .notes-area .work-heading {
     display: grid;
     grid-template: "catalog actions" auto "title title" auto / minmax(0, 1fr) auto;
-    row-gap: .5rem;
+    gap: .16rem .35rem;
+    padding: .28rem .6rem;
   }
   .notes-area .page-title { display: contents }
-  #notes-show { grid-area: catalog; justify-self: start; min-width: 44px; padding-inline: .65rem }
-  .note-heading-copy { grid-area: title; padding-block: .15rem .25rem }
-  .note-heading-copy h1 { font-size: clamp(1.37rem, 5vw, 1.7rem); line-height: 1.2 }
-  .note-heading-copy .status { font-size: .78rem }
-  .note-actions { grid-area: actions; justify-self: end; gap: .35rem }
-  .note-actions > button { padding-inline: .55rem }
+  #notes-show { grid-area: catalog; justify-self: start; min-width: 44px; padding-inline: .6rem }
+  .note-heading-copy {
+    grid-area: title;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .1rem .5rem;
+  }
+  .note-heading-copy h1 { font-size: clamp(1.16rem, 4.2vw, 1.42rem); line-height: 1.2 }
+  .note-heading-copy .status { margin-top: 0; font-size: .74rem }
+  .note-actions { grid-area: actions; justify-self: end; gap: .28rem }
+  .note-actions > button { padding-inline: .5rem }
   #app[data-keyboard] .notes-area:has(#note-write:not([hidden])) .work-heading {
     grid-template: "title actions" auto / minmax(0, 1fr) auto;
     padding-block: .25rem;
@@ -791,7 +806,11 @@ dialog::backdrop, .sidebar-scrim { background: #140f0bcc }
     text-overflow: ellipsis;
     font-size: 1.15rem;
   }
-  .note-preview { padding: 1rem max(.8rem, 4vw) 1.5rem; scroll-padding-block: .6rem }
+  .note-preview {
+    overscroll-behavior-y: contain;
+    padding: .65rem max(.7rem, 3.5vw) 1.1rem;
+    scroll-padding-block: .6rem;
+  }
   .note-preview .prose { font-size: 1rem; line-height: 1.65 }
   .feature-quick, .note-history-versions > .row.wrap { gap: .5rem }
   .action-list {

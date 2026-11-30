@@ -15,7 +15,7 @@ import { pdfExport } from './pdf-export'
 import { NoteAuthorship, normalizedNote as lf, reconcileText } from './note-authors'
 import { wikiCompletion, wikiPicker } from './wiki-completion'
 import { activityHeading } from './activity'
-import { mobileSidebar } from './sidebar'
+import { compactWorkspaceQuery, mobileSidebar } from './sidebar'
 import { noteSearch, type SearchTarget } from './note-search'
 import { historyDiff } from './note-history-diff'
 import type { ShareTarget } from './share-links'
@@ -64,6 +64,23 @@ const highlighting = syntaxHighlighting(HighlightStyle.define([
 ]))
 
 const historyPlural = new Intl.PluralRules('pl')
+
+function protectNoteScroll(pane: HTMLElement) {
+  const compact = matchMedia(compactWorkspaceQuery)
+  let start: Touch | undefined
+  pane.addEventListener('touchstart', (event) => {
+    start = compact.matches && event.touches.length === 1 ? event.touches[0] : undefined
+  }, { passive: true })
+  // iOS Safari can still refresh at the top despite CSS overscroll containment.
+  pane.addEventListener('touchmove', (event) => {
+    if (!start || !event.cancelable || event.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1.01) return
+    const touch = event.touches[0]
+    const dy = touch.clientY - start.clientY
+    if (touch.identifier === start.identifier && dy > Math.abs(touch.clientX - start.clientX) && pane.scrollTop <= 1) {
+      event.preventDefault()
+    }
+  }, { passive: false })
+}
 
 export class NotesView {
   private readonly list: HTMLElement
@@ -116,6 +133,7 @@ export class NotesView {
     this.message = select(root, '#note-message')
     this.status = select(root, '#note-status')
     this.preview = select(root, '#note-preview')
+    protectNoteScroll(this.preview)
     this.writePane = select(root, '#note-write')
     this.editorHost = select(root, '#note-editor')
     this.openWikiPicker = wikiPicker(root)
@@ -500,6 +518,7 @@ export class NotesView {
         ],
       }),
     })
+    protectNoteScroll(this.editor.scrollDOM)
     this.editor.contentDOM.addEventListener('compositionstart', () => {
       state.composing = true
       window.clearTimeout(state.timer)
