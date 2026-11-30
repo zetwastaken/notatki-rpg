@@ -1,7 +1,7 @@
 import express from 'express'
 import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
-import { checkedRoot, HttpError, missing, revision } from './files.mjs'
+import { checkedRoot, HttpError, missing, revision, serialQueue } from './files.mjs'
 import { notesStore } from './notes.mjs'
 import { mapsStore } from './maps.mjs'
 import { profilesStore } from './profiles.mjs'
@@ -46,6 +46,9 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   const device = (req) => req.get('X-Atlas-Device')
   const actor = (req) => profiles.identify(device(req))
   const maps = await mapsStore(players, mapsPath, mapConfig, notes.get)
+  const write = serialQueue()
+  const references = (operation) => write('note-paths', operation)
+  await notes.recover(maps.relinkNote)
   const live = liveMap(mapConfig)
   const exportPdf = knowledgeExport(notes, maps, profiles)
   const app = express()
@@ -82,10 +85,10 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
     res.json(await maps.modifyLayers(req.params.id, req.body, actor(req)))
   })
   app.post('/api/maps/:id/features', async (req, res) => {
-    res.status(201).json(await maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req)))
+    res.status(201).json(await references(() => maps.mutate(req.params.id, 'create', req.body?.id, req.body, actor(req))))
   })
   app.patch('/api/maps/:id/features/:featureId', async (req, res) => {
-    res.json(await maps.mutate(req.params.id, 'update', req.params.featureId, req.body, actor(req)))
+    res.json(await references(() => maps.mutate(req.params.id, 'update', req.params.featureId, req.body, actor(req))))
   })
   app.delete('/api/maps/:id/features/:featureId', async (req, res) => {
     res.json(await maps.mutate(req.params.id, 'delete', req.params.featureId, req.body, actor(req)))
@@ -120,6 +123,10 @@ export async function createApp({ playerRoot, mapRoot, mapConfig, playerConfig, 
   app.post('/api/notes', async (req, res) => res.status(201).json(await notes.create(req.body, actor(req))))
   app.post('/api/notes/folders', async (req, res) => res.status(201).json(await notes.createFolder(req.body)))
   app.put('/api/notes/file', async (req, res) => res.json(await notes.update(req.query.path, req.body, actor(req))))
+  app.post('/api/notes/move', async (req, res) => {
+    const note = await references(() => notes.move(req.query.path, req.body, actor(req), maps.relinkNote, maps.checkNoteMove))
+    res.json(note)
+  })
   app.post('/api/notes/restore', async (req, res) => res.json(await notes.restore(req.query.path, req.body, actor(req))))
   app.delete('/api/notes/file', async (req, res) => {
     await notes.remove(req.query.path, req.body, actor(req))

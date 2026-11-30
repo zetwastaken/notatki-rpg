@@ -91,7 +91,10 @@ md.block.ruler.before('paragraph', 'obsidian_comment', (state, start, end, silen
   for (let line = start; line < end; line++) {
     const text = line === start ? first.slice(2) : state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]).trim()
     if (/^[\s\S]*%%$/u.test(text)) {
-      if (!silent) state.line = line + 1
+      if (!silent) {
+        state.env.commentLines?.push([start, line + 1])
+        state.line = line + 1
+      }
       return true
     }
     if (text.includes('%%')) return false

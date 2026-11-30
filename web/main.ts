@@ -136,7 +136,9 @@ async function refreshIndex() {
   if (!renewed) {
     renewed = true
     const previous = readStorage<string>('last-note')
-    if (previous && index.notes.includes(previous)) void notes?.open(previous)
+    if (previous && (index.notes.includes(previous) || index.redirects?.some(([from]) => from === previous))) {
+      void notes?.open(previous)
+    }
   }
 }
 

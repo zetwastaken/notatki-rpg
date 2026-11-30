@@ -54,13 +54,15 @@ Profile służą do przypisywania kolorów i autorstwa. Każda osoba z dostępem
 
 W menu **⋯** notatki lub zaznaczenia wybierz **Kopiuj link**. Przycisk **#** w podglądzie kopiuje link do konkretnego nagłówka. Osoba, która otworzy link z czatu, trafi we wskazane miejsce po wybraniu profilu. Jeśli używasz `localhost`, aplikacja poprosi o adres serwera używany przez drużynę.
 
+Aby zmienić nazwę lub folder notatki, wybierz **⋯ → Zmień nazwę lub przenieś**. Aplikacja aktualizuje odsyłacze w notatkach i na mapach. Wcześniej skopiowane linki do notatki i jej nagłówków otworzą nową ścieżkę, a poprzednia jest nadal przypisana do tej notatki.
+
 W **Historii** rozwiń wpis i sprawdź podgląd **Przed / Po**. Jeśli pełna treść jest dostępna, możesz przywrócić wybraną wersję. Przywrócenie zapisuje się jako osobny wpis, z którego można wrócić do poprzedniej treści.
 
 Na mapie wybierz **Na żywo**, żeby pokazać drużynie wybrane miejsce. **Wskaż** pokazuje kolorowy wskaźnik, **Rysuj** pozwala szkicować palcem lub myszą, a **Przesuń** oddaje sterowanie mapą. Pozostali gracze mogą wybrać **Dołącz**, aby otworzyć tę samą mapę i dopasować widok do prowadzącego. Każdy gracz może rozpocząć następny pokaz. Po **Zakończ** tymczasowe kreski znikają.
 
 ## Pliki i kopie zapasowe
 
-Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.
+Zachowaj kopię całego `PLAYER_DIR` oraz katalogów z mapami i konfiguracją. `PLAYER_DIR` zawiera pliki Markdown, przekierowania notatek (`.atlas-note-moves.json`), profile (`.atlas-players.json`), historię (`.atlas-history/`), kosz (`.atlas-trash/`) i zaznaczenia (`_map-overlays/`). Dane przetrwają usunięcie kontenera. Usuniętą notatkę można przywrócić, przenosząc ją z kosza do pierwotnego folderu.
 
 - **Mapy** — `MAP_DIR` jest montowany tylko do odczytu. Zmieniaj `title` swobodnie, a `id` zachowaj, aby przypisane zaznaczenia pozostały na mapie. Podmiana PNG pod tą samą nazwą zachowa ich pozycje, jeśli obraz ma ten sam kadr, orientację i proporcje.
 - **Profile** — `profiles.json` ustala listę przy jej inicjalizacji. Po zapisaniu listy aplikacja wczytuje ją z `.atlas-players.json` i zachowuje zmiany kolorów wprowadzone przez graczy.

@@ -1,6 +1,8 @@
-import { lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
+import { link, lstat, mkdir, mkdtemp, readdir, rename, rm, unlink } from 'node:fs/promises'
 import path from 'node:path'
 import { noteHistory } from './history.mjs'
+import { rewriteMoveLinks } from './note-move-links.mjs'
+import { noteMoves } from './note-moves.mjs'
 import { formatSearchHits } from './note-search-preview.mjs'
 import { foldSearch, searchExcerpt, searchRanges, sourceLines } from '../shared/note-search.mjs'
 import {
@@ -31,8 +33,9 @@ function entryName(value, kind) {
 }
 
 const collision = () => new HttpError(409, 'W tym folderze istnieje już plik lub folder o tej nazwie.')
-async function checkName(parent, filename) {
-  if ((await readdir(parent)).some((entry) => normalizedCase(entry) === normalizedCase(filename))) throw collision()
+async function checkName(parent, filename, except) {
+  if ((await readdir(parent)).some((entry) =>
+    normalizedCase(entry) === normalizedCase(filename) && path.join(parent, entry) !== except)) throw collision()
 }
 
 function noteText(bytes) {
@@ -63,6 +66,8 @@ export function notesStore(root, config = {}, actorId) {
   }
   const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
   const write = serialQueue()
+  const campaign = serialQueue()
+  const moves = noteMoves(root)
   const history = noteHistory(root, actorId)
 
   function noteName(value) {
@@ -125,10 +130,12 @@ export function notesStore(root, config = {}, actorId) {
       })
       if (directory) await walk(directory, dir, true)
     }
+    const { redirects } = await moves.load()
     return {
       notes: notes.sort(), directories: directories.sort(), assets: [...new Set(assets)].sort(),
       templates: templates.map(({ id, title }) => ({ id, title })),
       ...(vaultPrefix ? { vaultPrefix } : {}),
+      ...(redirects.length ? { redirects } : {}),
     }
   }
 
@@ -138,6 +145,7 @@ export function notesStore(root, config = {}, actorId) {
     const filename = entryName(name, 'note')
     const relative = noteName(directory ? `${directory}/${filename}` : filename)
     return write(`folder:${normalizedCase(directory)}`, async () => {
+      await checkRedirect(relative)
       const parent = await locate(root, directory, 'directory')
       const beforeCreate = () => checkName(parent, filename)
       await beforeCreate()
@@ -187,8 +195,21 @@ export function notesStore(root, config = {}, actorId) {
     return (await readNote(await locate(root, name), name)).note
   }
 
-  async function get(value) {
+  async function checkRedirect(name, original) {
+    const { redirects } = await moves.load()
+    if (redirects.some(([from, to]) => normalizedCase(from) === normalizedCase(name) && to !== original)) {
+      throw new HttpError(409, 'Ta ścieżka prowadzi do przeniesionej notatki.')
+    }
+  }
+
+  async function canonical(value) {
     const name = noteName(value)
+    const { redirects } = await moves.load()
+    return redirects.find(([from]) => from === name)?.[1] ?? name
+  }
+
+  async function get(value) {
+    const name = await canonical(value)
     return write(`note:${normalizedCase(name)}`, () => loadNote(name))
   }
 
@@ -196,7 +217,7 @@ export function notesStore(root, config = {}, actorId) {
     if (typeof value !== 'string' || value.length > 160) throw invalid('Wpisz do 160 znaków.')
     const needle = foldSearch(value.trim())
     if (!needle) return { notes: [], total: 0 }
-    const index = await list({ includeAssets: false })
+    const index = await run(() => list({ includeAssets: false }))
     const { notes } = index
     const found = []
     for (let offset = 0; offset < notes.length; offset += 8) {
@@ -204,7 +225,7 @@ export function notesStore(root, config = {}, actorId) {
       const batch = await Promise.all(notes.slice(offset, offset + 8).map(async (name) => {
         const title = path.posix.basename(name).replace(/\.md$/iu, '')
         const titleMatch = searchRanges(title, needle).next().value
-        const file = await get(name).catch((error) => {
+        const file = await run(() => get(name)).catch((error) => {
           if (![404, 409, 413, 422].includes(error.status)) throw error
         })
         const hits = []
@@ -309,7 +330,7 @@ export function notesStore(root, config = {}, actorId) {
   }
 
   async function activity(value) {
-    const name = noteName(value)
+    const name = await canonical(value)
     return write(`note:${normalizedCase(name)}`, async () => {
       const note = await loadNote(name)
       return history.list(name, note)
@@ -317,7 +338,7 @@ export function notesStore(root, config = {}, actorId) {
   }
 
   async function authors(value) {
-    const name = noteName(value)
+    const name = await canonical(value)
     return write(`note:${normalizedCase(name)}`, async () => {
       const note = await loadNote(name)
       return history.authors(name, note.revision)
@@ -331,5 +352,127 @@ export function notesStore(root, config = {}, actorId) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  return { list, search, create, createFolder, get, update, restore, remove, activity, authors, asset }
+  async function findFile(name) {
+    return locate(root, name).catch((error) => {
+      if (error.status !== 404) throw error
+    })
+  }
+
+  async function relocateFile({ from, to, baseRevision }) {
+    const source = await findFile(from)
+    const target = await findFile(to)
+    if (!source && target) return
+    if (!source) throw missing()
+    const current = (await readNote(source, from)).note
+    if (current.revision !== baseRevision) throw conflict(current)
+    if (target) {
+      // The two names can coexist if the process stopped between linking and unlinking.
+      const [a, b] = await Promise.all([lstat(source, { bigint: true }), lstat(target, { bigint: true })])
+      if (a.ino !== b.ino || a.dev !== b.dev) throw collision()
+    } else {
+      const parent = await locate(root, path.posix.dirname(to) === '.' ? '' : path.posix.dirname(to), 'directory')
+      const filename = path.posix.basename(to)
+      await checkName(parent, filename, source)
+      const destination = path.join(parent, filename)
+      if (normalizedCase(from) === normalizedCase(to)) {
+        await rename(source, destination)
+        return
+      }
+      try { await link(source, destination) }
+      catch (error) {
+        if (error.code === 'EEXIST') throw collision()
+        throw error
+      }
+    }
+    await unlink(source)
+  }
+
+  function moveIndexes(index, from, to) {
+    const others = index.notes.filter((name) => name !== from && name !== to)
+    return [{ ...index, notes: [...others, from] }, { ...index, notes: [...others, to] }]
+  }
+
+  async function recover(relinkMaps) {
+    const state = await moves.load()
+    const move = state.pending
+    if (!move) return
+    const { from, to, rewrites, actor } = move
+    await relocateFile(move)
+    await history.relocate(from, to)
+    let indexes
+    for (const planned of rewrites) {
+      const name = planned.path === from ? to : planned.path
+      const file = await findFile(name)
+      if (!file) continue
+      const { mode, note } = await readNote(file, name)
+      let text = planned.text
+      if (note.revision !== planned.baseRevision) {
+        if (note.text === text) continue
+        // A separate Obsidian edit can land while the move is being recovered.
+        indexes ??= moveIndexes(await list(), from, to)
+        text = rewriteMoveLinks(note.text, planned.path, ...indexes, from, to)
+      }
+      if (text === note.text) continue
+      if (Buffer.byteLength(text) > NOTE_LIMIT) throw new HttpError(413, 'Zaktualizowana notatka przekracza limit rozmiaru.')
+      await saveVersion(file, mode, note, { path: name, text, revision: revision(text) }, 'update', actor)
+    }
+    await relinkMaps(from, to, actor)
+    const redirects = state.redirects.filter(([old]) => old !== to)
+      .map(([old, destination]) => [old, destination === from ? to : destination])
+    redirects.push([from, to])
+    await moves.save({ redirects })
+  }
+
+  async function move(value, body, actor, relinkMaps, checkMaps) {
+    await recover(relinkMaps)
+    const from = noteName(value)
+    const { folder = '', name, baseRevision } = body ?? {}
+    if (!validRevision(baseRevision)) throw invalid('Przeniesienie wymaga wersji notatki.')
+    const directory = publicFolder(folder)
+    const filename = entryName(name, 'note')
+    const to = noteName(directory ? directory + '/' + filename : filename)
+    const destination = await canonical(from)
+    if (destination !== from && destination === to) return loadNote(to)
+    if (destination !== from) throw new HttpError(409, 'Notatka została już przeniesiona.')
+    const source = await locate(root, from)
+    const { note } = await readNote(source, from)
+    if (note.revision !== baseRevision) throw conflict(note)
+    if (to === from) return note
+    await checkRedirect(to, from)
+    await checkName(await locate(root, directory, 'directory'), filename, source)
+
+    const index = await list()
+    const [before, after] = moveIndexes(index, from, to)
+    const rewrites = []
+    for (const candidate of before.notes) {
+      const current = candidate === from ? note : await loadNote(candidate).catch((error) => {
+        if (![404, 413, 422].includes(error.status)) throw error
+      })
+      if (!current) continue
+      const text = rewriteMoveLinks(current.text, candidate, before, after, from, to)
+      if (text === current.text) continue
+      if (Buffer.byteLength(text) > NOTE_LIMIT) throw new HttpError(413, 'Zaktualizowana notatka przekracza limit rozmiaru.')
+      rewrites.push({ path: candidate, baseRevision: current.revision, text })
+    }
+    await checkMaps?.()
+    // Stage the whole operation before changing a note, history file or map overlay.
+    const state = await moves.load()
+    await moves.save({ ...state, pending: { from, to, baseRevision, rewrites, actor } })
+    try {
+      await recover(relinkMaps)
+    } catch (error) {
+      // Validation can fail if an external editor writes just before the physical move.
+      if (error.status === 409 && await findFile(from) && !await findFile(to)) await moves.save(state)
+      throw error
+    }
+    return loadNote(to)
+  }
+
+  const run = (operation) => campaign('notes', operation)
+  const locked = (operation) => (...args) => run(() => operation(...args))
+  return {
+    list: locked(list), search, create: locked(create), createFolder: locked(createFolder), get: locked(get),
+    update: locked(update), restore: locked(restore), remove: locked(remove), activity: locked(activity),
+    authors: locked(authors), asset, move: locked(move), recover: locked(recover),
+  }
 }

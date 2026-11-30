@@ -102,6 +102,40 @@ test('copied note and heading links open the correct place after choosing a prof
   } finally { await other.close() }
 })
 
+test('renamed notes open from the new folder and an older shared heading link', async ({ page, browser, baseURL }, info) => {
+  test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch note moves.')
+  const oldName = 'Stary posterunek ' + info.project.name
+  const newName = 'Nowy posterunek ' + info.project.name
+  const oldPath = oldName + '.md'
+  await enter(page, 'Redaktor ' + info.project.name)
+  await create(page, oldName)
+  await replaceText(page, '## Meldunek\n\nTreść zwiadu')
+  await page.getByRole('button', { name: 'Gotowe', exact: true }).click()
+  await expect(page.locator('#note-status')).toHaveText('Zapisano')
+  await page.locator('#note-more summary').click()
+  await page.getByRole('button', { name: 'Zmień nazwę lub przenieś' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Zmień nazwę lub przenieś notatkę' })
+  await dialog.getByLabel('Nowa nazwa').fill(newName)
+  await dialog.getByLabel('Folder').selectOption('Miejsca')
+  await dialog.getByRole('button', { name: 'Zapisz' }).click()
+  await expect(page.locator('#note-title')).toHaveText(newName)
+  await expect(page.locator('#note-preview')).toContainText('Treść zwiadu')
+  await catalog(page)
+  const entry = page.locator('#notes-list details[data-folder="Miejsca"]')
+  await expect(entry.getByRole('button', { name: newName, exact: true })).toBeVisible()
+  await expect(page.locator('#notes-list').getByText(oldName, { exact: true })).toHaveCount(0)
+
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await second.goto('/?' + new URLSearchParams({ note: oldPath, heading: 'meldunek' }))
+    await second.getByLabel('Twój nick').fill('Czytelnik ' + info.project.name)
+    await second.getByRole('button', { name: 'Wejdź' }).click()
+    await expect(second.locator('#note-title')).toHaveText(newName)
+    await expect(second.getByRole('heading', { name: 'Meldunek' })).toBeFocused()
+  } finally { await other.close() }
+})
+
 test('a copied pin link opens its map and reveals its hidden layer', async ({ page, browser, baseURL }, info) => {
   test.skip(!['desktop', 'iphone'].includes(info.project.name), 'Covers desktop and touch sharing.')
   await enter(page, 'Kartograf')

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir } from 'node:fs/promises'
+import { lstat, mkdir, rename } from 'node:fs/promises'
 import path from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { diffArrays, diffLines } from 'diff'
@@ -333,8 +333,19 @@ export function noteHistory(root, actorId = (id) => id) {
       openSession(log, note.revision), actorId, log.versions ?? {}, selection)
   }
 
+  async function relocate(from, to) {
+    if (!await checkFolder()) return
+    const source = filename(from)
+    const stat = await lstat(source).catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (!stat) return
+    if (!stat.isFile()) throw new HttpError(500, 'Historia notatki jest niedostępna.')
+    await rename(source, filename(to))
+  }
+
   return {
-    record,
+    record, relocate,
     list: (name, note) => timeline(name, note),
     version: (name, note, selection) => timeline(name, note, selection),
     authors: async (name, currentRevision) => {
