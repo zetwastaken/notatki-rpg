@@ -73,6 +73,33 @@ test('input is bounded, repeatable, and included in a late viewer snapshot', (t)
   live.update({ type: 'end', id, tab }, player)
 })
 
+test('changing the presented map keeps the session and clears drawing coordinates', (t) => {
+  const next = { id: 'slumsy', title: 'Slumsy', width: 200, height: 150 }
+  const live = liveMap([map, next])
+  const player = actor('Irena')
+  const tab = randomUUID()
+  const events = watch(live, t)
+  const { id } = live.update({ type: 'start', map: map.id, view, tab }, player)
+  const update = (body, author = player) => live.update({ ...body, id, tab }, author)
+  const stroke = { id: randomUUID(), offset: 0, points: [[10, 20]] }
+  update({ type: 'input', point: [100, 200], strokes: [stroke] })
+  const change = { type: 'map', map: next.id, view: [[10, 20], [180, 120]] }
+  assert.throws(() => update(change, actor('Marek')), { status: 403 })
+  assert.throws(() => update({ ...change, view }), { status: 400 })
+  assert.equal(watch(live, t)[0].live.map, map.id)
+  assert.deepEqual(watch(live, t)[0].live.point, [100, 200])
+  update(change)
+  assert.deepEqual(events.at(-1), {
+    type: 'snapshot', live: { id, map: next.id, mapTitle: next.title, actor: player, view: change.view, strokes: [] },
+  })
+  update({ type: 'input', strokes: [stroke] })
+  const eventCount = events.length
+  update(change)
+  assert.equal(events.length, eventCount)
+  assert.deepEqual(watch(live, t)[0].live.strokes, [{ id: stroke.id, points: stroke.points }])
+  update({ type: 'end' })
+})
+
 test('an abandoned live session can be replaced after it expires', (t) => {
   t.mock.timers.enable({ apis: ['Date'] })
   const live = liveMap([map])

@@ -59,7 +59,7 @@ Aby zmienić nazwę lub folder notatki, wybierz **⋯ → Zmień nazwę lub prze
 
 W **Historii** rozwiń wpis i sprawdź podgląd **Przed / Po**. Jeśli pełna treść jest dostępna, możesz przywrócić wybraną wersję. Przywrócenie zapisuje się jako osobny wpis, z którego można wrócić do poprzedniej treści.
 
-Na mapie wybierz **Na żywo**, żeby pokazać drużynie wybrane miejsce. **Wskaż** pokazuje kolorowy wskaźnik, **Rysuj** pozwala szkicować palcem lub myszą, a **Przesuń** oddaje sterowanie mapą. Pozostali gracze mogą wybrać **Dołącz**, aby otworzyć tę samą mapę i dopasować widok do prowadzącego. Każdy gracz może rozpocząć następny pokaz. Po **Zakończ** tymczasowe kreski znikają.
+Na mapie wybierz **Na żywo**, żeby pokazać drużynie wybrane miejsce. **Wskaż** pokazuje kolorowy wskaźnik, **Rysuj** pozwala szkicować palcem lub myszą, a **Przesuń** oddaje sterowanie mapą. Po wybraniu **Dołącz do pokazu** gracz zobaczy potwierdzenie połączenia i mapę prowadzącego. Gdy prowadzący przełączy mapę, widzowie oglądający pokaz przejdą na nową mapę. Z notatek można wrócić przyciskiem **Wróć do pokazu**. Tymczasowe kreski znikają przy zmianie mapy lub zakończeniu pokazu.
 
 ## Pliki i kopie zapasowe
 

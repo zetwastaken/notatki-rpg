@@ -33,8 +33,17 @@
     </header>
     <div class="app-warning" id="app-warning" role="alert" hidden></div>
     <div id="live-map-banner" class="live-map-banner" hidden>
-      <span id="live-map-label" role="status"></span>
-      <button type="button" id="live-map-join">Dołącz</button>
+      <div class="live-map-status" role="status" aria-atomic="true">
+        <span class="live-map-indicator" aria-hidden="true"></span>
+        <div class="live-map-copy">
+          <strong id="live-map-label"></strong>
+          <span id="live-map-detail"></span>
+        </div>
+      </div>
+      <div class="live-map-actions">
+        <button type="button" id="live-map-join" class="accent">Dołącz do pokazu</button>
+        <button type="button" id="live-map-leave" hidden>Opuść pokaz</button>
+      </div>
     </div>
     <main id="workspace" hidden>
       <section id="maps" class="workspace" aria-label="Mapy">

@@ -175,13 +175,14 @@ export class MapsView {
     this.map.setView([0, 0], 0)
     this.map.pm.setLang('pl')
     this.map.pm.setGlobalOptions({ snappable: false, allowSelfIntersection: false })
-    this.live = new LiveMap(root, this.map, () => this.info, () => this.prepareLive(), (id, view) => {
+    this.live = new LiveMap(root, this.map, () => this.info, () => this.prepareLive(), (id, view, automatic) => {
       const info = this.configs.find((map) => map.id === id)
+      if (automatic && (root.hidden || this.edit || this.tool || root.querySelector('dialog[open]'))) return false
       if (!info || !this.prepareLive()) return false
       showMaps()
       this.open(info)
       this.resize()
-      this.map.fitBounds(view.map(latLng), { animate: false, padding: [12, 12] })
+      if (view) this.map.fitBounds(view.map(latLng), { animate: false, padding: [12, 12] })
       return true
     })
     this.map.on('pm:create', ({ layer }) => this.created(layer as DrawLayer))
@@ -272,6 +273,7 @@ export class MapsView {
       this.info = chosen
       this.updateImage()
     }
+    this.live.mapListReady()
   }
 
   private open(info: MapInfo) {

@@ -16,7 +16,7 @@ export function liveMap(mapConfig) {
   function snapshot() {
     if (!live) return { type: 'snapshot', live: null }
     const { id, map, actor, view, point, pointedAt, strokes } = live
-    return { type: 'snapshot', live: { id, map: map.id, actor, view, strokes: [...strokes.values()],
+    return { type: 'snapshot', live: { id, map: map.id, mapTitle: map.title, actor, view, strokes: [...strokes.values()],
       ...(point && Date.now() - pointedAt < livePointerDuration ? { point } : {}) } }
   }
 
@@ -97,6 +97,18 @@ export function liveMap(mapConfig) {
     if (!owner) throw new HttpError(403, 'Tę prezentację prowadzi inny gracz.')
     switch (body.type) {
       case 'input': input(body, live); break
+      case 'map': {
+        const map = maps.get(body.map)
+        if (!map) throw invalid('Wybierz mapę do pokazania.')
+        const nextView = view(body.view, map)
+        if (map.id === live.map.id) break
+        live.map = map
+        live.view = nextView
+        live.strokes.clear()
+        live.point = undefined
+        broadcast(snapshot())
+        break
+      }
       case 'clear':
         live.strokes.clear()
         live.point = undefined

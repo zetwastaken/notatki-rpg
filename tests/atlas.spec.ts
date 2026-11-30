@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test'
+import { test, expect, devices, type Locator, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 
 async function enter(page: Page, nick: string) {
@@ -184,7 +184,9 @@ test('a copied pin link opens its map and reveals its hidden layer', async ({ pa
 
 test('players can point and draw live across devices without saving map changes', async ({ page, browser, baseURL }, info) => {
   test.skip(!['desktop', 'iphone', 'android'].includes(info.project.name), 'Covers desktop and both phone engines.')
-  const context = await browser.newContext({ baseURL })
+  const viewport = info.project.name === 'iphone' ? devices['iPhone 13']
+    : info.project.name === 'android' ? devices['Pixel 7'] : devices['Desktop Chrome']
+  const context = await browser.newContext({ ...viewport, baseURL })
   try {
     const other = await context.newPage()
     await Promise.all([enter(page, 'Prowadzący'), enter(other, 'Obserwator')])
@@ -196,8 +198,14 @@ test('players can point and draw live across devices without saving map changes'
     await page.getByRole('button', { name: 'Na żywo', exact: true }).click()
     const banner = other.locator('#live-map-banner')
     await expect(banner).toContainText('Prowadzący pokazuje mapę na żywo')
-    await banner.getByRole('button', { name: 'Dołącz' }).click()
+    const join = banner.getByRole('button', { name: 'Dołącz do pokazu' })
+    await expect(join).toBeInViewport()
+    expect((await join.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await join.click()
     await expect(other.locator('#map-title')).toHaveText('Wiszące slumsy')
+    await expect(banner.getByRole('status')).toContainText('Połączono z pokazem')
+    await expect(banner.getByRole('status')).toContainText('Prowadzący · Wiszące slumsy')
+    await expect(banner.getByRole('button', { name: 'Opuść pokaz' })).toBeInViewport()
     await expect(other.getByRole('button', { name: 'Na żywo', exact: true })).toBeDisabled()
     await expect(page.locator('#live-map-input')).toBeVisible()
     await mapTap(page, .42, .5, info.project.name !== 'desktop')
@@ -228,11 +236,29 @@ test('players can point and draw live across devices without saving map changes'
     const strokes = other.locator('.live-map-stroke')
     await expect(strokes).toHaveCount(1)
     await other.reload()
+    await expect(banner.getByRole('status')).toContainText('Połączono z pokazem')
     await expect(strokes).toHaveCount(1)
     await tools.getByRole('button', { name: 'Wyczyść' }).click()
     await expect(strokes).toHaveCount(0)
+    const changeMap = async (title: string) => {
+      if (await page.locator('#maps-show').isVisible()) await page.locator('#maps-show').click()
+      await page.getByRole('button', { name: title, exact: true }).click()
+    }
+    await changeMap('Pływające slumsy')
+    await expect(other.locator('#map-title')).toHaveText('Pływające slumsy')
+    await expect(banner.getByRole('status')).toContainText('Prowadzący · Pływające slumsy')
+    await choose(other, 'Dziennik wyprawy')
+    await changeMap('Centralne miasto')
+    await expect(banner.getByRole('status')).toContainText('Prowadzący · Centralne miasto')
+    await expect(other.locator('#note-title')).toBeVisible()
+    await banner.getByRole('button', { name: 'Wróć do pokazu' }).click()
+    await expect(other.locator('#map-title')).toHaveText('Centralne miasto')
+    await banner.getByRole('button', { name: 'Opuść pokaz' }).click()
+    await expect(join).toBeVisible()
+    await changeMap('Wiszące slumsy')
     await tools.getByRole('button', { name: 'Zakończ' }).click()
     await expect(banner).toBeHidden()
+    await expect(other.locator('#map-title')).toHaveText('Centralne miasto')
     expect(await (await page.request.get(overlay)).json()).toEqual(original)
     await other.getByRole('button', { name: 'Na żywo', exact: true }).click()
     await expect(page.locator('#live-map-banner')).toContainText('Obserwator pokazuje mapę na żywo')
