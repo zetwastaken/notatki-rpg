@@ -4,16 +4,17 @@ Wspólne notatki i interaktywne mapy do sesji RPG. Jedna osoba uruchamia serwer,
 
 ## Start i stop
 
-Uruchamiaj polecenia w katalogu repozytorium. Przed pierwszym startem przygotuj plik `.env` i katalogi według instrukcji poniżej.
+Na macOS i Linuksie uruchamiaj skrypty z terminala w katalogu repozytorium. Przed pierwszym startem przygotuj plik `.env` i katalogi według instrukcji poniżej.
 
 | Działanie | Polecenie |
 | --- | --- |
-| Uruchom | `docker compose up -d --wait` |
-| Zatrzymaj | `docker compose stop` |
-| Zaktualizuj obraz po zmianie kodu | `docker compose up -d --build --wait` |
+| Zaktualizuj, zbuduj i uruchom | `./start.sh` |
+| Zatrzymaj i usuń kontener | `./stop.sh` |
 | Sprawdź stan i logi | `docker compose ps` lub `docker compose logs -f atlas` |
 
-Na macOS możesz też otworzyć w Finderze [start.command](start.command) lub [stop.command](stop.command). Pierwszy skrypt uruchamia serwer i otwiera przeglądarkę, drugi zatrzymuje usługę i usuwa jej kontener.
+W klonie repozytorium `start.sh` aktualizuje bieżącą gałąź poleceniem `git pull --ff-only`. Następnie buduje obraz `notatki-rpg:latest`, czeka na gotowość serwera i podaje jego adres. Na komputerze z pulpitem skrypt może też otworzyć przeglądarkę. Na macOS te same skrypty uruchomisz z Findera przez [start.command](start.command) i [stop.command](stop.command).
+
+Jeśli chcesz ręcznie zbudować obraz z bieżących plików, użyj `docker compose up -d --build --wait atlas`.
 
 ## Pierwsze uruchomienie z własną kampanią
 

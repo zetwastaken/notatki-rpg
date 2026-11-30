@@ -1,6 +1,8 @@
 services:
   atlas:
     build: .
+    image: notatki-rpg:latest
+    pull_policy: build
     user: "${ATLAS_UID:-1000}:${ATLAS_GID:-1000}"
     ports:
       - "${PORT:-3000}:3000"
