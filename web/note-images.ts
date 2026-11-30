@@ -1,7 +1,7 @@
 import { isolateHistory } from '@codemirror/commands'
 import { Prec, StateEffect, StateField } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { noteImageAccept, noteImageLimit } from '../shared/note-images.mjs'
+import { noteImageAccept, noteImageLimit, noteImageTooLarge } from '../shared/note-images.mjs'
 import { errorMessage, request, select } from './common'
 
 function imageMarkdown(file: File, attachment: string, note: string) {
@@ -38,7 +38,7 @@ export function noteImages(root: HTMLElement, active: (view: EditorView) => bool
     if (!active(view) || !files.length) return
     if (uploading === view) return
     if (files.some((file) => file.size > noteImageLimit)) {
-      status.textContent = 'Zdjęcie przekracza 10 MB.'
+      status.textContent = noteImageTooLarge
       return
     }
     uploading = view

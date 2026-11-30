@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
-import { noteImageLimit } from '../shared/note-images.mjs'
+import { noteImageLimit, noteImageTooLarge } from '../shared/note-images.mjs'
 import { atomicWrite, HttpError, inDirectory, invalid, locate, readLimited, relativePath, revision } from './files.mjs'
 
 export const defaultImageFolder = 'Załączniki RPG'
@@ -45,7 +45,7 @@ async function ensureFolder(root, directory) {
 }
 
 async function saveNoteImage(root, directory, bytes) {
-  if (Buffer.isBuffer(bytes) && bytes.length > noteImageLimit) throw new HttpError(413, 'Zdjęcie przekracza 10 MB.')
+  if (Buffer.isBuffer(bytes) && bytes.length > noteImageLimit) throw new HttpError(413, noteImageTooLarge)
   const type = Buffer.isBuffer(bytes) && imageExtension(bytes)
   if (!type) throw new HttpError(415, 'Wybierz zdjęcie PNG, JPEG, WebP, GIF lub AVIF.')
   const hash = revision(bytes)

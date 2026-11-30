@@ -605,7 +605,7 @@ test('uploaded note images are deduplicated, indexed and restricted to the confi
   }
 
   await assert.rejects(upload(Buffer.from('<svg/>')), { status: 415 })
-  await assert.rejects(upload(Buffer.alloc(10 * 1024 * 1024 + 1)), { status: 413 })
+  await assert.rejects(upload(Buffer.alloc(25 * 1024 * 1024 + 1)), { status: 413 })
   await symlink(root, path.join(players, 'Poza'))
   await assert.rejects(noteImageUploader(players, { assetDirectories: ['Poza/Ilustracje'] })(image), { status: 404 })
 

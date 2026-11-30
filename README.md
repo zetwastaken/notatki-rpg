@@ -48,7 +48,7 @@ Profile służą do przypisywania kolorów i autorstwa. Każda osoba z dostępem
 ## Korzystanie z aplikacji
 
 - **Notatki** — twórz pliki i foldery, przełączaj edytor między trybami **Na żywo** i **Markdown** oraz wpisuj `[[`, aby zobaczyć podpowiedzi linków. Wyszukiwarka otwiera notatkę w miejscu trafienia. **Autorzy** pokazują przy tekście osoby, które ostatnio go edytowały, a **⋯ → Historia** pokazuje zapisane zmiany.
-- **Zdjęcia** — w edytorze wybierz **Wstaw → Zdjęcie** albo wklej obraz ze schowka. Plik trafia do pierwszego katalogu z `assetDirectories` lub do `Załączniki RPG`, a notatka dostaje odsyłacz Markdown zgodny z Obsidianem. Obsługiwane są PNG, JPEG, WebP, GIF i AVIF do 10 MB na plik.
+- **Zdjęcia** — w edytorze wybierz **Wstaw → Zdjęcie** albo wklej obraz ze schowka. Plik trafia do pierwszego katalogu z `assetDirectories` lub do `Załączniki RPG`, a notatka dostaje odsyłacz Markdown zgodny z Obsidianem. Obsługiwane są PNG, JPEG, WebP, GIF i AVIF do 25 MB na plik.
 - **Mapy** — przez **＋ Dodaj** wstawiaj znaczniki, trasy, obszary lub podpisy. Łącz zaznaczenia z notatkami i przełączaj ich widoczność w panelu **Warstwy**. Nowe zaznaczenia domyślnie mają kolor profilu.
 - **Profile** — wybrany profil wraca na tej samej przeglądarce i pod tym samym adresem aplikacji. Jeśli lista profili jest włączona, na nowym urządzeniu wybierz ponownie ten sam profil, aby zachować kolor i autorstwo. Motyw jasny lub ciemny zapisuje się w przeglądarce.
 - **PDF** — w menu **⋯** katalogu notatek wybierz **Eksportuj wiedzę do PDF**. Plik zawiera spis treści, odnośniki wewnętrzne, notatki rozpoczynające się od nowych stron oraz mapy z naniesionymi zaznaczeniami.
