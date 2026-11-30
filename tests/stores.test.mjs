@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { mapsStore } from '../server/maps.mjs'
 import { notesStore } from '../server/notes.mjs'
+import { noteImageUploader } from '../server/note-images.mjs'
 import { profilesStore } from '../server/profiles.mjs'
 import { revision } from '../server/files.mjs'
 import { resolveLink } from '../shared/links.mjs'
@@ -585,9 +586,11 @@ test('vault-relative links resolve from the configured public root and preserve 
 
 test('uploaded note images are deduplicated, indexed and restricted to the configured vault', async (t) => {
   const { root, players } = await vault(t)
-  const notes = notesStore(players, { assetDirectories: ['Publiczne/Ilustracje'] })
+  const config = { assetDirectories: ['Publiczne/Ilustracje'] }
+  const notes = notesStore(players, config)
+  const upload = noteImageUploader(players, config)
   const image = fixturePng(32, 32)
-  const uploads = await Promise.all([notes.uploadImage(image), notes.uploadImage(image)])
+  const uploads = await Promise.all([upload(image), upload(image)])
   assert.deepEqual(uploads[0], uploads[1])
   const { path: attachment } = uploads[0]
   assert.match(attachment, /^Publiczne\/Ilustracje\/[a-f0-9]{64}\.png$/u)
@@ -601,13 +604,13 @@ test('uploaded note images are deduplicated, indexed and restricted to the confi
     await handle.close()
   }
 
-  await assert.rejects(notes.uploadImage(Buffer.from('<svg/>')), { status: 415 })
-  await assert.rejects(notes.uploadImage(Buffer.alloc(10 * 1024 * 1024 + 1)), { status: 413 })
+  await assert.rejects(upload(Buffer.from('<svg/>')), { status: 415 })
+  await assert.rejects(upload(Buffer.alloc(10 * 1024 * 1024 + 1)), { status: 413 })
   await symlink(root, path.join(players, 'Poza'))
-  await assert.rejects(notesStore(players, { assetDirectories: ['Poza/Ilustracje'] }).uploadImage(image), { status: 404 })
+  await assert.rejects(noteImageUploader(players, { assetDirectories: ['Poza/Ilustracje'] })(image), { status: 404 })
 
   const defaults = notesStore(players)
-  const { path: defaultUpload } = await defaults.uploadImage(image)
+  const { path: defaultUpload } = await noteImageUploader(players)(image)
   await writeFile(path.join(players, 'Załączniki RPG', 'Stara notatka.md'), 'tekst')
   assert.deepEqual((await defaults.list()).assets, [defaultUpload])
   assert.deepEqual((await defaults.list()).notes, ['Załączniki RPG/Stara notatka.md'])

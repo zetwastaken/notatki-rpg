@@ -1,6 +1,6 @@
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
-import { defaultImageFolder, saveNoteImage, uploadedImageName } from './note-images.mjs'
+import { defaultImageFolder, uploadedImageName } from './note-images.mjs'
 import { noteHistory } from './history.mjs'
 import { formatSearchHits } from './note-search-preview.mjs'
 import { foldSearch, searchExcerpt, searchRanges, sourceLines } from '../shared/note-search.mjs'
@@ -63,8 +63,7 @@ export function notesStore(root, config = {}, actorId) {
     throw new Error('Katalogi szablonów i załączników muszą być rozłączne.')
   }
   const reserved = (name) => [...assetDirs, ...templateDirs].some((folder) => inDirectory(normalizedCase(name), normalizedCase(folder)))
-  const uploadDir = assetDirs[0] ?? defaultImageFolder
-  const implicitUpload = (name) => !assetDirs.length && path.posix.dirname(name) === uploadDir
+  const implicitUpload = (name) => !assetDirs.length && path.posix.dirname(name) === defaultImageFolder
     && uploadedImageName.test(path.posix.basename(name)) && !reserved(name)
   const write = serialQueue()
   const history = noteHistory(root, actorId)
@@ -335,10 +334,5 @@ export function notesStore(root, config = {}, actorId) {
     return { handle: await openFile(await locate(root, name)), type }
   }
 
-  async function uploadImage(bytes) {
-    if (!assetDirs.length && reserved(uploadDir)) throw invalid('Skonfiguruj katalog załączników do zapisywania zdjęć.')
-    return saveNoteImage(root, uploadDir, bytes)
-  }
-
-  return { list, search, create, createFolder, get, update, restore, remove, activity, authors, asset, uploadImage }
+  return { list, search, create, createFolder, get, update, restore, remove, activity, authors, asset }
 }

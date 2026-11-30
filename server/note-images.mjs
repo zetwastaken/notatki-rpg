@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { noteImageLimit } from '../shared/note-images.mjs'
-import { atomicWrite, HttpError, locate, readLimited, revision } from './files.mjs'
+import { atomicWrite, HttpError, inDirectory, invalid, locate, readLimited, relativePath, revision } from './files.mjs'
 
 export const defaultImageFolder = 'Załączniki RPG'
 export const uploadedImageName = /^[a-f0-9]{64}\.(?:png|jpg|webp|gif|avif)$/u
@@ -44,7 +44,7 @@ async function ensureFolder(root, directory) {
   return current
 }
 
-export async function saveNoteImage(root, directory, bytes) {
+async function saveNoteImage(root, directory, bytes) {
   if (Buffer.isBuffer(bytes) && bytes.length > noteImageLimit) throw new HttpError(413, 'Zdjęcie przekracza 10 MB.')
   const type = Buffer.isBuffer(bytes) && imageExtension(bytes)
   if (!type) throw new HttpError(415, 'Wybierz zdjęcie PNG, JPEG, WebP, GIF lub AVIF.')
@@ -60,4 +60,15 @@ export async function saveNoteImage(root, directory, bytes) {
     if (revision(existing.bytes) !== hash) throw new HttpError(409, 'Plik zdjęcia został zmieniony poza aplikacją.')
   }
   return { path: relative }
+}
+
+export function noteImageUploader(root, config = {}) {
+  const configured = config.assetDirectories?.[0]
+  const directory = configured === undefined ? defaultImageFolder : relativePath(configured)
+  const reserved = configured === undefined && config.templates?.some(({ source }) =>
+    inDirectory(defaultImageFolder.toLowerCase(), path.posix.dirname(relativePath(source)).toLowerCase()))
+  return async (bytes) => {
+    if (reserved) throw invalid('Skonfiguruj katalog załączników do zapisywania zdjęć.')
+    return saveNoteImage(root, directory, bytes)
+  }
 }
